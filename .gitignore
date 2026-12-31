@@ -1,0 +1,34 @@
+# eclipse
+bin/
+*.launch
+.settings/
+.metadata
+.classpath
+.project
+
+# idea
+out/
+*.ipr
+*.iws
+*.iml
+.idea/
+
+# gradle
+build/
+.gradle/
+
+# forge / 运行产物
+eclipse/
+run/
+run-data/
+logs/
+repo/
+
+# 编辑器临时文件
+.~lock.*#
+*~
+
+# 本地开发进度与内部协作文档（不纳入版本管理）
+开发进度.md
+开发指南.md
+开发规约.md

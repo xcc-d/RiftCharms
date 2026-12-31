@@ -1,0 +1,53 @@
+package com.xcc.riftcharms;
+
+import com.mojang.logging.LogUtils;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.network.chat.Component;
+import net.minecraft.world.item.CreativeModeTab;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraftforge.eventbus.api.IEventBus;
+import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
+import net.minecraftforge.registries.DeferredRegister;
+import net.minecraftforge.registries.ForgeRegistries;
+import net.minecraftforge.registries.RegistryObject;
+import org.slf4j.Logger;
+
+/**
+ * Rift Charms（裂隙饰品）模组入口。
+ *
+ * <p>设计见 docs/design.md，开发约束见 开发规约.md。
+ * 当前为初始化骨架：仅注册创造标签页与物品注册器，
+ * 标签计数、饰品、地牢等机制按垂直切片计划逐步落地。
+ */
+@Mod(RiftCharms.MODID)
+public class RiftCharms {
+
+    public static final String MODID = "riftcharms";
+    public static final Logger LOGGER = LogUtils.getLogger();
+
+    /** 物品注册器（饰品物品注册入口，饰品类不得持有属性字段，见规约 4.3） */
+    public static final DeferredRegister<Item> ITEMS =
+            DeferredRegister.create(ForgeRegistries.ITEMS, MODID);
+
+    /** 创造模式标签页注册器 */
+    public static final DeferredRegister<CreativeModeTab> CREATIVE_TABS =
+            DeferredRegister.create(Registries.CREATIVE_MODE_TAB, MODID);
+
+    /** 模组创造标签页；图标暂用紫水晶碎片占位，首批饰品物品落地后替换 */
+    public static final RegistryObject<CreativeModeTab> RIFT_CHARMS_TAB =
+            CREATIVE_TABS.register("riftcharms", () -> CreativeModeTab.builder()
+                    .title(Component.translatable("itemGroup.riftcharms"))
+                    .icon(() -> new ItemStack(Items.AMETHYST_SHARD))
+                    .build());
+
+    public RiftCharms() {
+        IEventBus modBus = FMLJavaModLoadingContext.get().getModEventBus();
+        ITEMS.register(modBus);
+        CREATIVE_TABS.register(modBus);
+
+        LOGGER.info("Rift Charms 初始化（MC 1.20.1 / Forge 47.x）");
+    }
+}
