@@ -251,13 +251,14 @@ final class DungeonSession {
             branchEntryPoint = point(bx, originZ, template.entry());
             branchAcceptPoint = point(bx, originZ, template.exit());
             branchAcceptMarker = marker(bx, originZ, template.exit(), template, level);
-            // 祭坛放在房间中央（模板 exit 指向中心）；返回点靠入口一侧且避开四角立柱与落点
-            int leaveLocalX = 3;
-            int leaveLocalZ = Math.max(3, Math.min(template.depth() - 4,
-                    (int) Math.floor(template.entry().z()) - 2));
+            // 祭坛放在房间中央（模板 exit 指向中心）；返回点放在入口左前方，避开四角立柱与落点
+            int leaveLocalX = 4;
+            int leaveLocalZ = Math.max(4, Math.min(template.depth() - 6,
+                    (int) Math.floor(template.entry().z()) - 4));
             branchLeavePoint = new Vec3(bx + leaveLocalX + 0.5, originY + 1.0, originZ + leaveLocalZ + 0.5);
             branchLeaveMarker = marker(bx, originZ, template, leaveLocalX, leaveLocalZ, level);
-            teleportMembers(server, branchEntryPoint, 0.0f);
+            // 朝向房间中央，确保玩家进入后能直接看到中央祭坛与左前方返回点
+            teleportMembers(server, branchEntryPoint, 180.0f);
             broadcast(Component.translatable("message.riftcharms.dungeon.branch_entered"));
             floorCleared = true;
             return;

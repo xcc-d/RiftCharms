@@ -229,7 +229,7 @@
   "message.riftcharms.dungeon.floor_enter": "第 %s / %s 层",
   "message.riftcharms.dungeon.floor_cleared": "本层已清空！",
   "message.riftcharms.dungeon.floor_cleared_branch": "本层已清空！踩出口前往下一层，或踩分支传送点进入特殊试炼。",
-  "message.riftcharms.dungeon.branch_entered": "进入分支试炼：踩房间中央的祭坛接受试炼（增益与负面并存），或踩入口左侧的返回点离开。",
+  "message.riftcharms.dungeon.branch_entered": "进入分支试炼：踩房间中央的祭坛接受试炼（增益与负面并存），或踩入口左前方的返回点离开。",
   "message.riftcharms.dungeon.branch_accepted": "你接受了试炼：获得力量与虚弱，并得到 1 个裂隙残晶。",
   "message.riftcharms.dungeon.branch_skipped": "你选择不参与试炼，返回主路。",
   "message.riftcharms.dungeon.boss_missing": "Boss 数据缺失，直接按通关结算。",
