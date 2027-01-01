@@ -1,11 +1,13 @@
 package com.xcc.riftcharms.tag;
 
 import com.xcc.riftcharms.RiftCharms;
+import com.xcc.riftcharms.curio.ItemEffects;
 import com.xcc.riftcharms.data.AttributeOperation;
 import com.xcc.riftcharms.data.ConditionTrigger;
 import com.xcc.riftcharms.data.RuleType;
 import com.xcc.riftcharms.data.ThresholdEffect;
 import java.nio.charset.StandardCharsets;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
@@ -22,9 +24,11 @@ import net.minecraft.world.entity.ai.attributes.AttributeInstance;
 import net.minecraft.world.entity.ai.attributes.AttributeModifier;
 
 /**
- * 阈值效果运行时管理：把生效档位转换为属性修饰/条件触发/规则判定（design D3.3、D9.3、roadmap P0-T04）。
+ * 统一效果运行时管理：把当前生效的标签阈值效果与饰品专属效果转换为属性修饰/条件触发/规则判定
+ * （design D3.3、D9.3、D9.5、D14，roadmap P0-T04 / P0-T13）。
  *
- * <p>所有效果均由当前标签计数派生，不持久化；计数跌破阈值、死亡或退出时立即清理。
+ * <p>所有效果均由当前装备/标签计数派生，不持久化；来源变化、死亡或退出时立即清理。
+ * 规则类效果采用统一聚合判定，禁用类规则优先级最高，后续接入自动触发类效果前必须先查询统一规则门控。
  */
 public final class ThresholdEffectManager {
 
@@ -32,6 +36,22 @@ public final class ThresholdEffectManager {
     private static final Map<UUID, PlayerState> STATES = new ConcurrentHashMap<>();
 
     private ThresholdEffectManager() {
+    }
+
+    /** 统一来源的效果条目；sourceKey 在标签阈值与饰品专属两个来源间保持唯一。 */
+    private record ActiveEffect(String sourceKey, ThresholdEffect effect) {
+    }
+
+    /** 汇总玩家当前全部来源的生效效果（标签阈值 + 饰品专属）。 */
+    private static List<ActiveEffect> activeEffects(ServerPlayer player) {
+        List<ActiveEffect> active = new ArrayList<>();
+        for (TagThresholds.ActiveEffect threshold : TagThresholds.activeEffects(player)) {
+            active.add(new ActiveEffect(threshold.sourceKey(), threshold.effect()));
+        }
+        for (ItemEffects.ActiveEffect item : ItemEffects.activeEffects(player)) {
+            active.add(new ActiveEffect(item.sourceKey(), item.effect()));
+        }
+        return active;
     }
 
     private record AppliedModifier(ResourceLocation attributeId, AttributeModifier modifier) {
@@ -49,18 +69,18 @@ public final class ThresholdEffectManager {
     }
 
     /**
-     * 按玩家当前标签计数重新对齐常驻属性修饰，并清理已跌破阈值的条件修饰。
+     * 按玩家当前生效效果重新对齐常驻属性修饰，并清理已失效的条件修饰。
      * 由标签计数重算入口在装备变化、登录/重生、维度切换与定时校验时调用。
      */
     public static void reconcile(ServerPlayer player) {
-        List<TagThresholds.ActiveEffect> active = TagThresholds.activeEffects(player);
+        List<ActiveEffect> active = activeEffects(player);
         PlayerState state = STATES.computeIfAbsent(player.getUUID(), ignored -> new PlayerState());
 
         Map<String, DesiredModifier> desired = new LinkedHashMap<>();
         Map<String, ThresholdEffect.Condition> activeConditions = new HashMap<>();
         int ruleMask = 0;
 
-        for (TagThresholds.ActiveEffect activeEffect : active) {
+        for (ActiveEffect activeEffect : active) {
             ThresholdEffect effect = activeEffect.effect();
             if (effect instanceof ThresholdEffect.Attribute attributeEffect) {
                 Attribute attribute = resolveAttribute(attributeEffect.attribute());
@@ -139,13 +159,13 @@ public final class ThresholdEffectManager {
 
     /** 玩家受到伤害后触发所有生效的 {@code on_damaged} 条件效果。 */
     public static void triggerOnDamaged(ServerPlayer player) {
-        List<TagThresholds.ActiveEffect> active = TagThresholds.activeEffects(player);
+        List<ActiveEffect> active = activeEffects(player);
         if (active.isEmpty()) {
             return;
         }
         long gameTime = player.level().getGameTime();
         PlayerState state = STATES.computeIfAbsent(player.getUUID(), ignored -> new PlayerState());
-        for (TagThresholds.ActiveEffect activeEffect : active) {
+        for (ActiveEffect activeEffect : active) {
             if (!(activeEffect.effect() instanceof ThresholdEffect.Condition condition)
                     || condition.trigger() != ConditionTrigger.ON_DAMAGED) {
                 continue;
@@ -177,9 +197,9 @@ public final class ThresholdEffectManager {
         }
     }
 
-    /** 查询玩家当前是否生效某条 6 件档规则。 */
+    /** 查询玩家当前是否生效某条规则（聚合标签阈值与饰品专属全部来源；禁用类规则取并集）。 */
     public static boolean hasRule(ServerPlayer player, RuleType ruleType) {
-        for (TagThresholds.ActiveEffect activeEffect : TagThresholds.activeEffects(player)) {
+        for (ActiveEffect activeEffect : activeEffects(player)) {
             if (activeEffect.effect() instanceof ThresholdEffect.Rule rule && rule.rule() == ruleType) {
                 return true;
             }
@@ -187,10 +207,10 @@ public final class ThresholdEffectManager {
         return false;
     }
 
-    /** 计算玩家当前受到的伤害倍率（多个 DAMAGE_TAKEN_MULTIPLIER 相乘）。 */
+    /** 计算玩家当前受到的伤害倍率（多个来源的 DAMAGE_TAKEN_MULTIPLIER 相乘）。 */
     public static double damageTakenMultiplier(ServerPlayer player) {
         double multiplier = 1.0;
-        for (TagThresholds.ActiveEffect activeEffect : TagThresholds.activeEffects(player)) {
+        for (ActiveEffect activeEffect : activeEffects(player)) {
             if (activeEffect.effect() instanceof ThresholdEffect.Rule rule
                     && rule.rule() == RuleType.DAMAGE_TAKEN_MULTIPLIER && rule.amount() > 0.0) {
                 multiplier *= rule.amount();

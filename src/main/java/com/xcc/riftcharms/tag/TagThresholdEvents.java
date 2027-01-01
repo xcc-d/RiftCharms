@@ -26,6 +26,7 @@ public final class TagThresholdEvents {
     @SubscribeEvent
     public static void onAddReloadListener(AddReloadListenerEvent event) {
         event.addListener(new TagThresholdReloadListener());
+        event.addListener(new com.xcc.riftcharms.curio.ItemEffectReloadListener());
     }
 
     @SubscribeEvent
