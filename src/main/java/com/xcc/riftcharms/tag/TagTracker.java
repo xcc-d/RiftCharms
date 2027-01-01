@@ -1,7 +1,9 @@
 package com.xcc.riftcharms.tag;
 
 import com.xcc.riftcharms.RiftCharms;
+import com.xcc.riftcharms.affix.PlayerProgressData;
 import com.xcc.riftcharms.curio.CharmSlots;
+import com.xcc.riftcharms.data.TagThresholdTable;
 import java.util.HashMap;
 import java.util.HashSet;
 import java.util.Map;
@@ -9,7 +11,9 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import net.minecraft.core.registries.Registries;
 import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.tags.TagKey;
 import net.minecraft.world.item.Item;
@@ -33,6 +37,9 @@ public final class TagTracker {
 
     /** 定时校验间隔：1 秒（20 tick）兜底重算一次。 */
     public static final int RECHECK_INTERVAL_TICKS = 20;
+
+    /** 无法从阈值表推导时的最高计数档位（占位，design D3.3）。 */
+    public static final int DEFAULT_MAX_TIER = 6;
 
     private static final Map<UUID, Map<TagKey<Item>, Integer>> COUNTS = new ConcurrentHashMap<>();
 
@@ -65,6 +72,24 @@ public final class TagTracker {
         return getCounts(player).getOrDefault(tag, 0);
     }
 
+    /** 仅按已装备饰品计算的原始标签计数（不含共鸣加值）。 */
+    public static Map<TagKey<Item>, Integer> getBaseCounts(ServerPlayer player) {
+        return computeBase(player);
+    }
+
+    /** 某标签允许的最终计数上限：取其阈值表的最高档位，无表时取 {@link #DEFAULT_MAX_TIER}。 */
+    public static int maxTier(ResourceLocation tagId) {
+        TagThresholdTable table = TagThresholds.tables().get(tagId);
+        if (table == null) {
+            return DEFAULT_MAX_TIER;
+        }
+        int max = 0;
+        for (int threshold : table.thresholds().keySet()) {
+            max = Math.max(max, threshold);
+        }
+        return max > 0 ? max : DEFAULT_MAX_TIER;
+    }
+
     /** 玩家退出时清理内存缓存。 */
     public static void clear(UUID playerId) {
         COUNTS.remove(playerId);
@@ -87,7 +112,36 @@ public final class TagTracker {
         return sb.append('}').toString();
     }
 
+    /** 最终计数 = 饰品实际件数 + 持久化共鸣加值，并夹在 0..该标签最高阈值档。 */
     private static Map<TagKey<Item>, Integer> compute(ServerPlayer player) {
+        Map<TagKey<Item>, Integer> base = computeBase(player);
+        MinecraftServer server = player.getServer();
+        if (server == null) {
+            return base;
+        }
+        Map<ResourceLocation, Integer> bonuses = PlayerProgressData.get(server).getBondBonuses(player.getUUID());
+        if (bonuses.isEmpty()) {
+            return base;
+        }
+        Map<TagKey<Item>, Integer> result = new HashMap<>(base);
+        bonuses.forEach((tagId, bonus) -> {
+            if (bonus == 0) {
+                return;
+            }
+            TagKey<Item> tagKey = TagKey.create(Registries.ITEM, tagId);
+            int actual = base.getOrDefault(tagKey, 0);
+            int total = Math.max(0, Math.min(maxTier(tagId), actual + bonus));
+            if (total > 0) {
+                result.put(tagKey, total);
+            } else {
+                result.remove(tagKey);
+            }
+        });
+        return Map.copyOf(result);
+    }
+
+    /** 仅统计已装备饰品的标签件数（同 ID 去重），不含共鸣加值。 */
+    private static Map<TagKey<Item>, Integer> computeBase(ServerPlayer player) {
         Optional<ICuriosItemHandler> inventory = CuriosApi.getCuriosInventory(player).resolve();
         if (inventory.isEmpty()) {
             return Map.of();

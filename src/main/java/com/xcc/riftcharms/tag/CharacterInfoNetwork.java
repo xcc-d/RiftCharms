@@ -495,7 +495,7 @@ public final class CharacterInfoNetwork {
 
         return new SnapshotMessage(List.copyOf(lines), List.copyOf(masteries), List.copyOf(passives),
                 List.copyOf(activeSkills), List.copyOf(presets),
-                equippedPassives.size(), PassiveSelection.slotLimit(),
-                equippedActives.size(), ActiveSkillSelection.slotLimit());
+                equippedPassives.size(), PassiveSelection.slotLimit(player),
+                equippedActives.size(), ActiveSkillSelection.slotLimit(player));
     }
 }
