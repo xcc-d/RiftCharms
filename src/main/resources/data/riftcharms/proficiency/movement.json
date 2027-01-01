@@ -1,7 +1,7 @@
 {
-  "level_thresholds": [0, 30, 100, 250, 500],
+  "level_thresholds": [0, 100, 300, 650, 1150, 1800, 2600, 3600, 4800, 6300],
   "action_points": {
-    "sprint_distance": 1.0,
-    "walk_distance": 0.25
+    "sprint_distance": 2,
+    "walk_distance": 1
   }
 }

@@ -1,6 +1,6 @@
 {
-  "level_thresholds": [0, 5, 15, 30, 60],
+  "level_thresholds": [0, 12, 36, 80, 150, 250, 400, 600, 850, 1200],
   "action_points": {
-    "eat_food": 1.0
+    "eat_food": 1
   }
 }

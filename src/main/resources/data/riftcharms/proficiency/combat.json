@@ -1,7 +1,7 @@
 {
-  "level_thresholds": [0, 50, 150, 350, 600],
+  "level_thresholds": [0, 100, 300, 650, 1150, 1850, 2750, 3900, 5350, 7200],
   "action_points": {
-    "melee_damage": 1.0,
-    "mob_kill": 10.0
+    "melee_damage": 1,
+    "mob_kill": 15
   }
 }
