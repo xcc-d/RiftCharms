@@ -419,6 +419,7 @@ public final class DungeonManager {
             member.displayClientMessage(Component.translatable("message.riftcharms.dungeon.enter",
                     definition.recommendedLevel(), Component.translatable("difficulty.riftcharms." + difficultyName),
                     members.size()), false);
+            member.displayClientMessage(Component.translatable("message.riftcharms.dungeon.exit_button_hint"), false);
         }
         session.start(server);
         return true;

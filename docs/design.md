@@ -405,7 +405,7 @@
 
 | 层级 | 判定 | 命令 |
 |---|---|---|
-| 玩家级 | 任意玩家，仅作用于自己 | `status`（共鸣/专精/技能/预设概要）；`tagcount`（需 `debugMode`，玩家可查自身）；`leave` / `dungeon exit` / `dungeon leave`（地牢内主动放弃，按死亡结算并弹出确认界面） |
+| 玩家级 | 任意玩家，仅作用于自己 | `status`（共鸣/专精/技能/预设概要）；`tagcount`（需 `debugMode`，玩家可查自身）；`leave` / `dungeon exit` / `dungeon leave`（地牢内主动放弃，按死亡结算并弹出确认界面）；地牢内按 `B` 打开角色面板时右上角显示「退出地牢」按钮（地牢内切换冒险模式并保护方块免疫破坏与爆炸），点击即按主动放弃处理 |
 | 管理级 | 权限等级 2 | `tagcount <player>`、`data`、`bond get/add/set/clear`、`proficiency get/add/set/reset`、`skill list/equip/unequip/clear`、`slots <charm\|passive\|active> add/set/reset`、`dungeon start [difficulty]`（调试入场不消耗钥匙）、`level get/set/add <player>`、`talent reset/grant <player>` |
 | 调试级 | 权限等级 2 且 `debugMode=true` | `effects [player]`（统一效果运行时与规则门控状态）、`rules [player]`、`state save <player>`（保存当前状态为唯一快照，再次保存覆盖）、`state restore <player> confirm`（回溯到快照）、`state reset <player> confirm`（清空该玩家全部进度数据，不清除快照） |
 

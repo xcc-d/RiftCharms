@@ -1,5 +1,7 @@
 package com.xcc.riftcharms.client;
 
+import com.xcc.riftcharms.dungeon.DungeonManager;
+import com.xcc.riftcharms.dungeon.DungeonNetwork;
 import com.xcc.riftcharms.dungeon.TalentNetwork;
 import com.xcc.riftcharms.dungeon.TalentNetwork.TalentNodeLine;
 import com.xcc.riftcharms.tag.CharacterInfoNetwork;
@@ -219,6 +221,17 @@ public class CharacterInfoScreen extends Screen {
                     .build();
             this.addRenderableWidget(button);
             x += tabWidth + 4;
+        }
+        if (this.minecraft != null && this.minecraft.player != null
+                && this.minecraft.player.level().dimension().equals(DungeonManager.RIFT_DIMENSION)) {
+            this.addRenderableWidget(Button.builder(
+                            Component.translatable("screen.riftcharms.dungeon.exit_button"),
+                            ignored -> {
+                                DungeonNetwork.sendAbandon();
+                                this.onClose();
+                            })
+                    .bounds(panelLeft + panelWidth - 64, panelTop + 4, 58, 16)
+                    .build());
         }
         CharacterInfoNetwork.requestSnapshot();
         TalentNetwork.requestSnapshot();
