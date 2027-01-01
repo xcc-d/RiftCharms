@@ -52,7 +52,11 @@ com.xcc.riftcharms
 ## C5 日志与调试
 
 - 开发期用 `LOGGER.debug` 输出标签计数变化，发布前降级为 trace 或移除
-- 调试命令（如 `/riftcharms tagcount`）仅在配置开启调试模式时注册
+- 命令统一挂在 `/riftcharms` 下，分为三层（design D16）：
+  - 玩家级：任意玩家可用，仅作用于自身（如 `status`、`tagcount` 查询自身）
+  - 管理级：权限等级 2，可指定在线目标玩家改调试数据（如 `bond`、`proficiency`、`skill`、`slots`、`data`）
+  - 调试级：权限等级 2 且 `debugMode=true`（如 `effects`、`rules`、`state reset ... confirm`、`tagcount` 基础形式）
+- 命令提示文本使用 `command.riftcharms.*`，`en_us.json` 与 `zh_cn.json` 同步维护
 
 ## C6 数据与资源规约
 
