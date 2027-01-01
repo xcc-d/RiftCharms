@@ -2,19 +2,18 @@ package com.xcc.riftcharms.dungeon;
 
 import com.xcc.riftcharms.RiftCharms;
 import com.xcc.riftcharms.affix.PlayerProgressData;
+import com.xcc.riftcharms.affix.ProficiencyManager;
 import com.xcc.riftcharms.data.EffectDescription;
 import com.xcc.riftcharms.data.ThresholdEffect;
 import com.xcc.riftcharms.tag.ThresholdEffectManager;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Map;
 import java.util.Optional;
 import java.util.function.Supplier;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.fml.DistExecutor;
@@ -24,10 +23,10 @@ import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.network.simple.SimpleChannel;
 
-/** 等级与天赋面板的数据同步与操作（独立于角色信息面板通道）。 */
+/** 天赋树面板的数据同步与加点/洗点操作（独立于角色信息面板通道）。 */
 public final class TalentNetwork {
 
-    private static final String PROTOCOL_VERSION = "1";
+    private static final String PROTOCOL_VERSION = "2";
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(RiftCharms.MODID, "talent"),
             () -> PROTOCOL_VERSION, PROTOCOL_VERSION::equals, PROTOCOL_VERSION::equals);
@@ -35,18 +34,15 @@ public final class TalentNetwork {
     private TalentNetwork() {
     }
 
-    public record TalentLine(String id, String nameKey, int rank, int maxRank, int cost,
-                             int requiredLevel, boolean unlocked, List<String> effectJson) {
-    }
-
-    public record MilestoneOptionLine(String id, String nameKey, List<String> effectJson) {
-    }
-
-    public record MilestoneLine(int level, boolean reached, String chosenId, List<MilestoneOptionLine> options) {
+    public record TalentNodeLine(String id, String nameKey, String descriptionKey,
+                                 double x, double y, String kind, int cost,
+                                 int requiredLevel, int requiredMastery, String exclusiveGroup,
+                                 boolean allocated, boolean available,
+                                 List<String> connections, List<String> effectJson) {
     }
 
     public record Snapshot(int level, int exp, int expToNext, int maxLevel, int talentPoints,
-                           List<TalentLine> talents, List<MilestoneLine> milestones) {
+                           int masteryTotal, int masteryMax, List<TalentNodeLine> nodes) {
     }
 
     public record RequestMessage() {
@@ -69,15 +65,14 @@ public final class TalentNetwork {
         }
     }
 
-    public record ActionMessage(String action, String id, int level) {
+    public record ActionMessage(String action, String id) {
         public void encode(FriendlyByteBuf buffer) {
             buffer.writeUtf(action);
             buffer.writeUtf(id);
-            buffer.writeVarInt(level);
         }
 
         public static ActionMessage decode(FriendlyByteBuf buffer) {
-            return new ActionMessage(buffer.readUtf(), buffer.readUtf(), buffer.readVarInt());
+            return new ActionMessage(buffer.readUtf(), buffer.readUtf());
         }
 
         public static void handle(ActionMessage message, Supplier<NetworkEvent.Context> contextSupplier) {
@@ -87,16 +82,17 @@ public final class TalentNetwork {
                 if (player == null || player.getServer() == null) {
                     return;
                 }
-                MinecraftServer server = player.getServer();
-                PlayerProgressData data = PlayerProgressData.get(server);
+                PlayerProgressData data = PlayerProgressData.get(player.getServer());
+                announceMigration(player, data);
                 ResourceLocation id = ResourceLocation.tryParse(message.id());
                 switch (message.action()) {
                     case "allocate" -> allocate(player, data, id);
                     case "respec" -> {
-                        data.resetTalents(player.getUUID());
+                        int refunded = data.resetTalents(player.getUUID());
                         ThresholdEffectManager.reconcile(player);
+                        player.displayClientMessage(
+                                Component.translatable("message.riftcharms.talent.respec_done", refunded), true);
                     }
-                    case "milestone" -> chooseMilestone(player, data, message.level(), id);
                     default -> {
                     }
                 }
@@ -106,84 +102,136 @@ public final class TalentNetwork {
         }
     }
 
+    private static void announceMigration(ServerPlayer player, PlayerProgressData data) {
+        int migrated = data.migrateLegacyTalents(player.getUUID());
+        if (migrated > 0) {
+            ThresholdEffectManager.reconcile(player);
+            player.displayClientMessage(
+                    Component.translatable("message.riftcharms.talent.legacy_refunded", migrated), false);
+        }
+    }
+
     private static void sendSnapshot(ServerPlayer player) {
         Snapshot snapshot = buildSnapshot(player);
         CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new SnapshotMessage(
                 snapshot.level(), snapshot.exp(), snapshot.expToNext(), snapshot.maxLevel(), snapshot.talentPoints(),
-                snapshot.talents(), snapshot.milestones()));
+                snapshot.masteryTotal(), snapshot.masteryMax(), snapshot.nodes()));
     }
 
-    private static void allocate(ServerPlayer player, PlayerProgressData data, ResourceLocation talentId) {
-        if (talentId == null) {
+    private static void allocate(ServerPlayer player, PlayerProgressData data, ResourceLocation nodeId) {
+        if (nodeId == null) {
             return;
         }
-        ProgressionCatalog.TalentDef definition = ProgressionCatalog.talent(talentId);
-        if (definition == null) {
+        ProgressionCatalog.TalentNodeDef definition = ProgressionCatalog.treeNode(nodeId);
+        if (definition == null || definition.isStart()) {
+            return;
+        }
+        if (data.getTalentRank(player.getUUID(), nodeId) > 0) {
             return;
         }
         int level = data.getRiftLevel(player.getUUID());
-        int rank = data.getTalentRank(player.getUUID(), talentId);
+        int mastery = ProficiencyManager.totalLevel(player);
         int points = data.getTalentPoints(player.getUUID());
-        if (level < definition.requiredLevel() || rank >= definition.maxRank() || points < definition.costPerRank()) {
-            player.displayClientMessage(Component.translatable("message.riftcharms.talent.cannot_allocate"), true);
+        if (level < definition.requiredLevel()) {
+            player.displayClientMessage(
+                    Component.translatable("message.riftcharms.talent.locked_level"), true);
             return;
         }
-        data.setTalentRank(player.getUUID(), talentId, rank + 1);
-        data.setTalentPoints(player.getUUID(), points - definition.costPerRank());
+        if (mastery < definition.requiredMastery()) {
+            player.displayClientMessage(
+                    Component.translatable("message.riftcharms.talent.locked_mastery"), true);
+            return;
+        }
+        if (!hasAllocatedConnection(player, data, definition)) {
+            player.displayClientMessage(
+                    Component.translatable("message.riftcharms.talent.no_connection"), true);
+            return;
+        }
+        if (hasExclusiveConflict(player, data, definition)) {
+            player.displayClientMessage(
+                    Component.translatable("message.riftcharms.talent.exclusive_conflict"), true);
+            return;
+        }
+        if (points < definition.cost()) {
+            player.displayClientMessage(
+                    Component.translatable("message.riftcharms.talent.not_enough_points"), true);
+            return;
+        }
+        data.setTalentRank(player.getUUID(), nodeId, 1);
+        data.setTalentPoints(player.getUUID(), points - definition.cost());
         ThresholdEffectManager.reconcile(player);
     }
 
-    private static void chooseMilestone(ServerPlayer player, PlayerProgressData data, int milestoneLevel,
-                                        ResourceLocation optionId) {
-        ProgressionCatalog.MilestoneDef milestone = ProgressionCatalog.milestone(milestoneLevel);
-        if (milestone == null || optionId == null) {
-            return;
+    private static boolean hasAllocatedConnection(ServerPlayer player, PlayerProgressData data,
+                                                  ProgressionCatalog.TalentNodeDef definition) {
+        for (ResourceLocation connection : definition.connections()) {
+            if (isAllocated(data, player, connection)) {
+                return true;
+            }
         }
-        if (data.getRiftLevel(player.getUUID()) < milestoneLevel) {
-            player.displayClientMessage(Component.translatable("message.riftcharms.talent.milestone_locked"), true);
-            return;
+        return false;
+    }
+
+    private static boolean isAllocated(PlayerProgressData data, ServerPlayer player, ResourceLocation nodeId) {
+        ProgressionCatalog.TalentNodeDef definition = ProgressionCatalog.treeNode(nodeId);
+        return definition != null && (definition.isStart()
+                || data.getTalentRank(player.getUUID(), nodeId) > 0);
+    }
+
+    private static boolean hasExclusiveConflict(ServerPlayer player, PlayerProgressData data,
+                                                ProgressionCatalog.TalentNodeDef definition) {
+        String group = definition.exclusiveGroup();
+        if (group == null || group.isBlank()) {
+            return false;
         }
-        if (data.getMilestoneChoice(player.getUUID(), milestoneLevel) != null) {
-            player.displayClientMessage(Component.translatable("message.riftcharms.talent.milestone_chosen"), true);
-            return;
+        for (ProgressionCatalog.TalentNodeDef other : ProgressionCatalog.treeNodes().values()) {
+            if (!other.id().equals(definition.id()) && group.equals(other.exclusiveGroup())
+                    && data.getTalentRank(player.getUUID(), other.id()) > 0) {
+                return true;
+            }
         }
-        boolean valid = milestone.options().stream().anyMatch(option -> option.id().equals(optionId));
-        if (!valid) {
-            return;
+        return false;
+    }
+
+    private static boolean canAllocate(ServerPlayer player, PlayerProgressData data,
+                                       ProgressionCatalog.TalentNodeDef definition) {
+        if (definition.isStart() || data.getTalentRank(player.getUUID(), definition.id()) > 0) {
+            return false;
         }
-        data.setMilestoneChoice(player.getUUID(), milestoneLevel, optionId);
-        ThresholdEffectManager.reconcile(player);
+        return data.getRiftLevel(player.getUUID()) >= definition.requiredLevel()
+                && ProficiencyManager.totalLevel(player) >= definition.requiredMastery()
+                && data.getTalentPoints(player.getUUID()) >= definition.cost()
+                && hasAllocatedConnection(player, data, definition)
+                && !hasExclusiveConflict(player, data, definition);
     }
 
     private static Snapshot buildSnapshot(ServerPlayer player) {
         PlayerProgressData data = PlayerProgressData.get(player.getServer());
+        announceMigration(player, data);
         ProgressionCatalog.LevelDef levels = ProgressionCatalog.levels();
         int level = data.getRiftLevel(player.getUUID());
         int exp = data.getRiftExp(player.getUUID());
         int expToNext = level >= levels.maxLevel() ? -1 : levels.expForNext(level);
-        List<TalentLine> talents = new ArrayList<>();
-        ProgressionCatalog.talents().values().stream()
+        int masteryTotal = ProficiencyManager.totalLevel(player);
+        int masteryMax = ProficiencyManager.maxTotalLevel();
+        List<TalentNodeLine> nodes = new ArrayList<>();
+        ProgressionCatalog.treeNodes().values().stream()
                 .sorted(Comparator.comparing(def -> def.id().toString()))
-                .forEach(def -> talents.add(new TalentLine(
-                        def.id().toString(), def.nameKey(),
-                        data.getTalentRank(player.getUUID(), def.id()), def.maxRank(), def.costPerRank(),
-                        def.requiredLevel(), level >= def.requiredLevel(), describe(def.effects()))));
-        List<MilestoneLine> milestones = new ArrayList<>();
-        ProgressionCatalog.milestones().entrySet().stream()
-                .sorted(Map.Entry.comparingByKey())
-                .forEach(entry -> {
-                    ProgressionCatalog.MilestoneDef milestone = entry.getValue();
-                    ResourceLocation chosen = data.getMilestoneChoice(player.getUUID(), entry.getKey());
-                    List<MilestoneOptionLine> options = new ArrayList<>();
-                    for (ProgressionCatalog.MilestoneOption option : milestone.options()) {
-                        options.add(new MilestoneOptionLine(option.id().toString(), option.nameKey(),
-                                describe(option.effects())));
+                .forEach(def -> {
+                    boolean allocated = def.isStart() || data.getTalentRank(player.getUUID(), def.id()) > 0;
+                    List<String> connections = new ArrayList<>(def.connections().size());
+                    for (ResourceLocation connection : def.connections()) {
+                        connections.add(connection.toString());
                     }
-                    milestones.add(new MilestoneLine(entry.getKey(), level >= entry.getKey(),
-                            chosen == null ? "" : chosen.toString(), List.copyOf(options)));
+                    nodes.add(new TalentNodeLine(
+                            def.id().toString(), def.nameKey(), def.descriptionKey(),
+                            def.x(), def.y(), def.kind(), def.cost(),
+                            def.requiredLevel(), def.requiredMastery(), def.exclusiveGroup(),
+                            allocated, canAllocate(player, data, def),
+                            List.copyOf(connections), describe(def.effects())));
                 });
         return new Snapshot(level, exp, expToNext, levels.maxLevel(), data.getTalentPoints(player.getUUID()),
-                List.copyOf(talents), List.copyOf(milestones));
+                masteryTotal, masteryMax, List.copyOf(nodes));
     }
 
     private static List<String> describe(List<ThresholdEffect> effects) {
@@ -194,7 +242,6 @@ public final class TalentNetwork {
         return List.copyOf(result);
     }
 
-    @SuppressWarnings("unchecked")
     private static List<String> readStrings(FriendlyByteBuf buffer) {
         int count = buffer.readVarInt();
         List<String> list = new ArrayList<>(count);
@@ -212,35 +259,31 @@ public final class TalentNetwork {
     }
 
     public record SnapshotMessage(int level, int exp, int expToNext, int maxLevel, int talentPoints,
-                                  List<TalentLine> talents, List<MilestoneLine> milestones) {
+                                  int masteryTotal, int masteryMax, List<TalentNodeLine> nodes) {
         public void encode(FriendlyByteBuf buffer) {
             buffer.writeVarInt(level);
             buffer.writeVarInt(exp);
             buffer.writeInt(expToNext);
             buffer.writeVarInt(maxLevel);
             buffer.writeVarInt(talentPoints);
-            buffer.writeVarInt(talents.size());
-            for (TalentLine talent : talents) {
-                buffer.writeUtf(talent.id());
-                buffer.writeUtf(talent.nameKey());
-                buffer.writeVarInt(talent.rank());
-                buffer.writeVarInt(talent.maxRank());
-                buffer.writeVarInt(talent.cost());
-                buffer.writeVarInt(talent.requiredLevel());
-                buffer.writeBoolean(talent.unlocked());
-                writeStrings(buffer, talent.effectJson());
-            }
-            buffer.writeVarInt(milestones.size());
-            for (MilestoneLine milestone : milestones) {
-                buffer.writeVarInt(milestone.level());
-                buffer.writeBoolean(milestone.reached());
-                buffer.writeUtf(milestone.chosenId());
-                buffer.writeVarInt(milestone.options().size());
-                for (MilestoneOptionLine option : milestone.options()) {
-                    buffer.writeUtf(option.id());
-                    buffer.writeUtf(option.nameKey());
-                    writeStrings(buffer, option.effectJson());
-                }
+            buffer.writeVarInt(masteryTotal);
+            buffer.writeVarInt(masteryMax);
+            buffer.writeVarInt(nodes.size());
+            for (TalentNodeLine node : nodes) {
+                buffer.writeUtf(node.id());
+                buffer.writeUtf(node.nameKey());
+                buffer.writeUtf(node.descriptionKey());
+                buffer.writeDouble(node.x());
+                buffer.writeDouble(node.y());
+                buffer.writeUtf(node.kind());
+                buffer.writeVarInt(node.cost());
+                buffer.writeVarInt(node.requiredLevel());
+                buffer.writeVarInt(node.requiredMastery());
+                buffer.writeUtf(node.exclusiveGroup());
+                buffer.writeBoolean(node.allocated());
+                buffer.writeBoolean(node.available());
+                writeStrings(buffer, node.connections());
+                writeStrings(buffer, node.effectJson());
             }
         }
 
@@ -250,36 +293,31 @@ public final class TalentNetwork {
             int expToNext = buffer.readInt();
             int maxLevel = buffer.readVarInt();
             int points = buffer.readVarInt();
-            int talentCount = buffer.readVarInt();
-            List<TalentLine> talents = new ArrayList<>(talentCount);
-            for (int i = 0; i < talentCount; i++) {
+            int masteryTotal = buffer.readVarInt();
+            int masteryMax = buffer.readVarInt();
+            int nodeCount = buffer.readVarInt();
+            List<TalentNodeLine> nodes = new ArrayList<>(nodeCount);
+            for (int i = 0; i < nodeCount; i++) {
                 String id = buffer.readUtf();
                 String nameKey = buffer.readUtf();
-                int rank = buffer.readVarInt();
-                int maxRank = buffer.readVarInt();
+                String descriptionKey = buffer.readUtf();
+                double x = buffer.readDouble();
+                double y = buffer.readDouble();
+                String kind = buffer.readUtf();
                 int cost = buffer.readVarInt();
                 int requiredLevel = buffer.readVarInt();
-                boolean unlocked = buffer.readBoolean();
+                int requiredMastery = buffer.readVarInt();
+                String exclusiveGroup = buffer.readUtf();
+                boolean allocated = buffer.readBoolean();
+                boolean available = buffer.readBoolean();
+                List<String> connections = readStrings(buffer);
                 List<String> effects = readStrings(buffer);
-                talents.add(new TalentLine(id, nameKey, rank, maxRank, cost, requiredLevel, unlocked, effects));
-            }
-            int milestoneCount = buffer.readVarInt();
-            List<MilestoneLine> milestones = new ArrayList<>(milestoneCount);
-            for (int i = 0; i < milestoneCount; i++) {
-                int milestoneLevel = buffer.readVarInt();
-                boolean reached = buffer.readBoolean();
-                String chosen = buffer.readUtf();
-                int optionCount = buffer.readVarInt();
-                List<MilestoneOptionLine> options = new ArrayList<>(optionCount);
-                for (int j = 0; j < optionCount; j++) {
-                    String optionId = buffer.readUtf();
-                    String nameKey = buffer.readUtf();
-                    options.add(new MilestoneOptionLine(optionId, nameKey, readStrings(buffer)));
-                }
-                milestones.add(new MilestoneLine(milestoneLevel, reached, chosen, List.copyOf(options)));
+                nodes.add(new TalentNodeLine(id, nameKey, descriptionKey, x, y, kind, cost,
+                        requiredLevel, requiredMastery, exclusiveGroup, allocated, available,
+                        connections, effects));
             }
             return new SnapshotMessage(level, exp, expToNext, maxLevel, points,
-                    List.copyOf(talents), List.copyOf(milestones));
+                    masteryTotal, masteryMax, List.copyOf(nodes));
         }
 
         public static void handle(SnapshotMessage message, Supplier<NetworkEvent.Context> contextSupplier) {
@@ -287,7 +325,8 @@ public final class TalentNetwork {
             context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
                     () -> () -> com.xcc.riftcharms.client.TalentClientState.accept(new Snapshot(
                             message.level(), message.exp(), message.expToNext(), message.maxLevel(),
-                            message.talentPoints(), message.talents(), message.milestones()))));
+                            message.talentPoints(), message.masteryTotal(), message.masteryMax(),
+                            message.nodes()))));
             context.setPacketHandled(true);
         }
     }
@@ -305,15 +344,11 @@ public final class TalentNetwork {
         CHANNEL.sendToServer(new RequestMessage());
     }
 
-    public static void allocate(String talentId) {
-        CHANNEL.sendToServer(new ActionMessage("allocate", talentId, 0));
+    public static void allocate(String nodeId) {
+        CHANNEL.sendToServer(new ActionMessage("allocate", nodeId));
     }
 
     public static void respec() {
-        CHANNEL.sendToServer(new ActionMessage("respec", "", 0));
-    }
-
-    public static void chooseMilestone(int level, String optionId) {
-        CHANNEL.sendToServer(new ActionMessage("milestone", optionId, level));
+        CHANNEL.sendToServer(new ActionMessage("respec", ""));
     }
 }

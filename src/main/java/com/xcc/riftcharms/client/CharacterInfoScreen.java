@@ -1,6 +1,7 @@
 package com.xcc.riftcharms.client;
 
 import com.xcc.riftcharms.dungeon.TalentNetwork;
+import com.xcc.riftcharms.dungeon.TalentNetwork.TalentNodeLine;
 import com.xcc.riftcharms.tag.CharacterInfoNetwork;
 import com.xcc.riftcharms.tag.CharacterInfoNetwork.ActiveSkillLine;
 import com.xcc.riftcharms.tag.CharacterInfoNetwork.MasteryLine;
@@ -92,7 +93,10 @@ public class CharacterInfoScreen extends Screen {
     private record CategoryHit(int x1, int y1, int x2, int y2, String trackId) {
     }
 
-    private record TalentHit(int x1, int y1, int x2, int y2, String action, int level, String id) {
+    private record TalentHit(int x1, int y1, int x2, int y2, String action) {
+    }
+
+    private record TreeNodeHit(String id, int x, int y, int radius, boolean allocated) {
     }
 
     private record SkillGroup(String trackId, Component trackName, int level, int maxLevel,
@@ -145,6 +149,20 @@ public class CharacterInfoScreen extends Screen {
     private final List<PresetHit> presetHits = new ArrayList<>();
     private final List<CategoryHit> categoryHits = new ArrayList<>();
     private final List<TalentHit> talentHits = new ArrayList<>();
+    private final List<TreeNodeHit> treeNodeHits = new ArrayList<>();
+    private float treeZoom = 0.55f;
+    private double treePanX;
+    private double treePanY;
+    private boolean treeDragging;
+    private boolean treeDragged;
+    private double treeDragStartX;
+    private double treeDragStartY;
+    private double treeDragPanX;
+    private double treeDragPanY;
+    private int treeViewLeft;
+    private int treeViewTop;
+    private int treeViewRight;
+    private int treeViewBottom;
     private SkillHit draggingSkill;
     private double dragStartX;
     private double dragStartY;
@@ -271,15 +289,20 @@ public class CharacterInfoScreen extends Screen {
         if (button == 0 && activeTab == Tab.TALENTS) {
             for (TalentHit hit : talentHits) {
                 if (inside(mouseX, mouseY, hit.x1(), hit.y1(), hit.x2(), hit.y2())) {
-                    switch (hit.action()) {
-                        case "allocate" -> TalentNetwork.allocate(hit.id());
-                        case "respec" -> TalentNetwork.respec();
-                        case "milestone" -> TalentNetwork.chooseMilestone(hit.level(), hit.id());
-                        default -> {
-                        }
+                    if ("respec".equals(hit.action())) {
+                        TalentNetwork.respec();
                     }
                     return true;
                 }
+            }
+            if (inside(mouseX, mouseY, treeViewLeft, treeViewTop, treeViewRight, treeViewBottom)) {
+                treeDragging = true;
+                treeDragged = false;
+                treeDragStartX = mouseX;
+                treeDragStartY = mouseY;
+                treeDragPanX = treePanX;
+                treeDragPanY = treePanY;
+                return true;
             }
             return false;
         }
@@ -335,6 +358,16 @@ public class CharacterInfoScreen extends Screen {
 
     @Override
     public boolean mouseDragged(double mouseX, double mouseY, int button, double dragX, double dragY) {
+        if (treeDragging && button == 0) {
+            double dx = mouseX - treeDragStartX;
+            double dy = mouseY - treeDragStartY;
+            if (Math.hypot(dx, dy) > 4.0) {
+                treeDragged = true;
+            }
+            treePanX = treeDragPanX + dx;
+            treePanY = treeDragPanY + dy;
+            return true;
+        }
         if (draggingSkill != null) {
             return true;
         }
@@ -343,6 +376,24 @@ public class CharacterInfoScreen extends Screen {
 
     @Override
     public boolean mouseReleased(double mouseX, double mouseY, int button) {
+        if (button == 0 && treeDragging) {
+            treeDragging = false;
+            if (!treeDragged) {
+                TreeNodeHit nearest = null;
+                double nearestDistance = Double.MAX_VALUE;
+                for (TreeNodeHit hit : treeNodeHits) {
+                    double distance = Math.hypot(mouseX - hit.x(), mouseY - hit.y());
+                    if (distance <= hit.radius() && distance < nearestDistance) {
+                        nearest = hit;
+                        nearestDistance = distance;
+                    }
+                }
+                if (nearest != null && !nearest.allocated()) {
+                    TalentNetwork.allocate(nearest.id());
+                }
+            }
+            return true;
+        }
         if (button == 0 && draggingSkill != null) {
             SkillHit skill = draggingSkill;
             draggingSkill = null;
@@ -374,6 +425,14 @@ public class CharacterInfoScreen extends Screen {
         }
         if (modal == Modal.SAVE_PRESET) {
             return true;
+        }
+        if (activeTab == Tab.TALENTS) {
+            if (inside(mouseX, mouseY, treeViewLeft, treeViewTop, treeViewRight, treeViewBottom)) {
+                double factor = Math.exp(delta * 0.15);
+                treeZoom = (float) Math.max(0.35, Math.min(1.8, treeZoom * factor));
+                return true;
+            }
+            return false;
         }
         if (activeTab == Tab.SKILLS) {
             int step = (int) Math.round(delta * 24);
@@ -419,15 +478,18 @@ public class CharacterInfoScreen extends Screen {
                 case MASTERY -> renderMastery(graphics, contentLeft, contentTop, contentRight, contentBottom);
                 case SKILLS -> renderSkills(graphics, contentLeft, contentTop, contentRight, contentBottom,
                         mouseX, mouseY);
-                case TALENTS -> renderTalents(graphics, contentLeft, contentTop, contentRight, contentBottom);
+                case TALENTS -> renderTalents(graphics, contentLeft, contentTop, contentRight, contentBottom,
+                        mouseX, mouseY);
             }
         } else {
             renderModal(graphics, mouseX, mouseY);
         }
     }
 
-    private void renderTalents(GuiGraphics graphics, int left, int top, int right, int bottom) {
+    private void renderTalents(GuiGraphics graphics, int left, int top, int right, int bottom,
+                               int mouseX, int mouseY) {
         talentHits.clear();
+        treeNodeHits.clear();
         TalentNetwork.Snapshot snapshot = TalentClientState.snapshot();
         if (snapshot == null) {
             graphics.drawCenteredString(this.font, Component.translatable("screen.riftcharms.loading"),
@@ -443,6 +505,9 @@ public class CharacterInfoScreen extends Screen {
         }
         header.append(Component.literal("  "));
         header.append(Component.translatable("screen.riftcharms.talent.points", snapshot.talentPoints()));
+        header.append(Component.literal("  "));
+        header.append(Component.translatable("screen.riftcharms.talent.mastery",
+                snapshot.masteryTotal(), snapshot.masteryMax()));
         graphics.drawString(this.font, header, left, y, COLOR_TITLE);
         // 洗点按钮
         int respecX = right - 62;
@@ -450,7 +515,7 @@ public class CharacterInfoScreen extends Screen {
         graphics.fill(respecX, y - 2, respecX + 60, y - 1, COLOR_BORDER);
         graphics.drawCenteredString(this.font, Component.translatable("screen.riftcharms.talent.respec"),
                 respecX + 30, y, COLOR_WARN);
-        talentHits.add(new TalentHit(respecX, y - 2, respecX + 60, y + 11, "respec", 0, ""));
+        talentHits.add(new TalentHit(respecX, y - 2, respecX + 60, y + 11, "respec"));
         y += this.font.lineHeight + 1;
         int barWidth = right - left;
         graphics.fill(left, y, left + barWidth, y + 4, COLOR_BAR_BG);
@@ -462,93 +527,198 @@ public class CharacterInfoScreen extends Screen {
         }
         y += 10;
 
-        for (TalentNetwork.TalentLine talent : snapshot.talents()) {
-            if (y + 20 > bottom) {
-                return;
-            }
-            Component name = Component.translatable(talent.nameKey());
-            MutableComponent line = Component.literal("").append(name)
-                    .append(Component.literal("  " + talent.rank() + "/" + talent.maxRank()
-                            + "  -" + talent.cost() + "pt"));
-            if (!talent.unlocked()) {
-                line.append(Component.literal("  Lv." + talent.requiredLevel()));
-            }
-            graphics.drawString(this.font, line, left, y, talent.unlocked() ? COLOR_TITLE : COLOR_MUTED);
-            talentHits.add(new TalentHit(left, y - 1, right - 70, y + this.font.lineHeight,
-                    "allocate", 0, talent.id()));
-            y += this.font.lineHeight;
-            List<Component> effects = decodeEffects(talent.effectJson());
-            if (!effects.isEmpty() && y + this.font.lineHeight <= bottom) {
-                graphDrawEffects(graphics, effects, left + 8, y, maxWidth(right - left - 8), COLOR_MUTED);
-                y += this.font.lineHeight;
-            }
-            y += 3;
-        }
+        treeViewLeft = left;
+        treeViewTop = y;
+        treeViewRight = right;
+        treeViewBottom = bottom;
+        graphics.fill(left, y, right, bottom, 0xFF151515);
+        graphics.fill(left, y, right, y + 1, 0xFF444444);
+        graphics.fill(left, bottom - 1, right, bottom, 0xFF444444);
+        graphics.fill(left, y, left + 1, bottom, 0xFF444444);
+        graphics.fill(right - 1, y, right, bottom, 0xFF444444);
 
-        y += 2;
-        graphics.drawString(this.font, Component.translatable("screen.riftcharms.talent.milestones"),
-                left, y, COLOR_WARN);
-        y += this.font.lineHeight + 2;
-        for (TalentNetwork.MilestoneLine milestone : snapshot.milestones()) {
-            if (y + this.font.lineHeight > bottom) {
-                return;
-            }
-            StringBuilder title = new StringBuilder("Lv." + milestone.level() + " ");
-            if (!milestone.reached()) {
-                title.append("(未达到)");
-            }
-            graphics.drawString(this.font, title.toString(), left, y, milestone.reached() ? COLOR_TITLE : COLOR_MUTED);
-            y += this.font.lineHeight;
-            if (!milestone.chosenId().isEmpty()) {
-                String chosenName = milestone.options().stream()
-                        .filter(option -> option.id().equals(milestone.chosenId()))
-                        .map(option -> Component.translatable(option.nameKey()).getString())
-                        .findFirst().orElse(milestone.chosenId());
-                if (y + this.font.lineHeight > bottom) {
-                    return;
+        Map<String, TalentNodeLine> byId = new HashMap<>();
+        for (TalentNodeLine node : snapshot.nodes()) {
+            byId.put(node.id(), node);
+        }
+        double centerX = (left + right) / 2.0 + treePanX;
+        double centerY = (y + bottom) / 2.0 + treePanY;
+        double worldCenterY = 60.0;
+
+        graphics.enableScissor(left + 1, y + 1, right - 1, bottom - 1);
+        // 连线
+        for (TalentNodeLine node : snapshot.nodes()) {
+            for (String connection : node.connections()) {
+                if (node.id().compareTo(connection) >= 0) {
+                    continue;
                 }
-                graphics.drawString(this.font, Component.literal("  ✓ " + chosenName), left, y, COLOR_REACHED);
-                y += this.font.lineHeight + 2;
+                TalentNodeLine other = byId.get(connection);
+                if (other == null) {
+                    continue;
+                }
+                int color = node.allocated() && other.allocated() ? 0xFF6FD86F
+                        : (node.allocated() || other.allocated() ? 0xFFB89A4A : 0xFF4A4A4A);
+                drawTreeLine(graphics,
+                        centerX + node.x() * treeZoom, centerY + (node.y() - worldCenterY) * treeZoom,
+                        centerX + other.x() * treeZoom, centerY + (other.y() - worldCenterY) * treeZoom,
+                        color);
+            }
+        }
+        TalentNodeLine hovered = null;
+        boolean mouseInsideTree = inside(mouseX, mouseY, left, y, right, bottom);
+        // 节点
+        for (TalentNodeLine node : snapshot.nodes()) {
+            int sx = (int) Math.round(centerX + node.x() * treeZoom);
+            int sy = (int) Math.round(centerY + (node.y() - worldCenterY) * treeZoom);
+            int radius = switch (node.kind()) {
+                case "start" -> 8;
+                case "keystone" -> 8;
+                case "notable" -> 6;
+                default -> 5;
+            };
+            int color;
+            if (node.allocated()) {
+                color = node.kind().equals("keystone") ? 0xFFFFD37A
+                        : (node.kind().equals("start") ? 0xFF8CE8FF : COLOR_REACHED);
+            } else if (node.available()) {
+                color = COLOR_WARN;
             } else {
-                boolean canChoose = milestone.reached();
-                for (TalentNetwork.MilestoneOptionLine option : milestone.options()) {
-                    if (y + this.font.lineHeight > bottom) {
-                        return;
-                    }
-                    Component optionName = Component.translatable(option.nameKey());
-                    List<Component> effects = decodeEffects(option.effectJson());
-                    String suffix = effects.isEmpty() ? "" : "  " + effects.get(0).getString();
-                    graphics.drawString(this.font, optionName.getString() + suffix, left + 8, y,
-                            canChoose ? COLOR_TEXT : COLOR_MUTED);
-                    if (canChoose) {
-                        talentHits.add(new TalentHit(left + 4, y - 1, right, y + this.font.lineHeight,
-                                "milestone", milestone.level(), option.id()));
-                    }
-                    y += this.font.lineHeight;
-                }
-                y += 2;
+                color = 0xFF666666;
             }
+            boolean diamond = node.kind().equals("notable") || node.kind().equals("keystone");
+            drawTalentNode(graphics, sx, sy, radius, color, 0xFF101010, diamond);
+            if (!node.kind().equals("minor")) {
+                Component name = Component.translatable(node.nameKey());
+                graphics.drawCenteredString(this.font, name, sx, sy + radius + 3,
+                        node.allocated() ? COLOR_TEXT : COLOR_MUTED);
+            }
+            treeNodeHits.add(new TreeNodeHit(node.id(), sx, sy, radius + 3, node.allocated()));
+            if (mouseInsideTree && Math.hypot(mouseX - sx, mouseY - sy) <= radius + 4) {
+                hovered = node;
+            }
+        }
+        graphics.drawString(this.font, Component.translatable("screen.riftcharms.talent.hint"),
+                left + 5, y + 5, COLOR_MUTED);
+        graphics.disableScissor();
+
+        if (hovered != null && modal == Modal.NONE) {
+            graphics.renderComponentTooltip(this.font, buildTalentTooltip(snapshot, hovered, byId), mouseX, mouseY);
         }
     }
 
-    private void graphDrawEffects(GuiGraphics graphics, List<Component> effects, int x, int y,
-                                  int width, int color) {
-        StringBuilder builder = new StringBuilder();
-        for (int i = 0; i < effects.size(); i++) {
-            if (i > 0) {
-                builder.append("; ");
+    private List<Component> buildTalentTooltip(TalentNetwork.Snapshot snapshot, TalentNodeLine node,
+                                               Map<String, TalentNodeLine> byId) {
+        List<Component> lines = new ArrayList<>();
+        ChatFormatting nameColor = switch (node.kind()) {
+            case "start" -> ChatFormatting.AQUA;
+            case "keystone" -> ChatFormatting.GOLD;
+            case "notable" -> ChatFormatting.YELLOW;
+            default -> ChatFormatting.WHITE;
+        };
+        lines.add(Component.translatable(node.nameKey()).withStyle(nameColor));
+        lines.add(Component.translatable("screen.riftcharms.talent.kind." + node.kind())
+                .withStyle(ChatFormatting.GRAY)
+                .append(Component.literal(" · "))
+                .append(Component.translatable("screen.riftcharms.talent.cost", node.cost())));
+        if (!node.descriptionKey().isBlank()) {
+            lines.add(Component.translatable(node.descriptionKey()).withStyle(ChatFormatting.GRAY));
+        }
+        if (!node.allocated()) {
+            lines.add(Component.translatable("screen.riftcharms.talent.req.level",
+                            node.requiredLevel(), snapshot.level())
+                    .withStyle(snapshot.level() >= node.requiredLevel()
+                            ? ChatFormatting.GREEN : ChatFormatting.RED));
+            lines.add(Component.translatable("screen.riftcharms.talent.req.mastery",
+                            node.requiredMastery(), snapshot.masteryTotal())
+                    .withStyle(snapshot.masteryTotal() >= node.requiredMastery()
+                            ? ChatFormatting.GREEN : ChatFormatting.RED));
+            lines.add(Component.translatable("screen.riftcharms.talent.req.points",
+                            node.cost(), snapshot.talentPoints())
+                    .withStyle(snapshot.talentPoints() >= node.cost()
+                            ? ChatFormatting.GREEN : ChatFormatting.RED));
+        }
+        if (!node.exclusiveGroup().isBlank()) {
+            lines.add(Component.translatable("screen.riftcharms.talent.exclusive")
+                    .withStyle(ChatFormatting.DARK_AQUA));
+        }
+        if (node.allocated()) {
+            lines.add(Component.translatable("screen.riftcharms.talent.status.allocated")
+                    .withStyle(ChatFormatting.GREEN));
+        } else if (node.available()) {
+            lines.add(Component.translatable("screen.riftcharms.talent.status.available")
+                    .withStyle(ChatFormatting.GOLD));
+        } else {
+            lines.add(Component.translatable("screen.riftcharms.talent.status.locked")
+                    .withStyle(ChatFormatting.RED));
+            if (!hasAllocatedConnection(node, byId)) {
+                lines.add(Component.translatable("screen.riftcharms.talent.needs_connection")
+                        .withStyle(ChatFormatting.RED));
             }
-            builder.append(effects.get(i).getString());
+            if (hasExclusiveConflict(node, snapshot.nodes())) {
+                lines.add(Component.translatable("message.riftcharms.talent.exclusive_conflict")
+                        .withStyle(ChatFormatting.RED));
+            }
         }
-        String text = builder.toString();
-        if (text.length() > width / 6) {
-            text = text.substring(0, Math.max(0, width / 6)) + "...";
+        List<Component> effects = decodeEffects(node.effectJson());
+        for (Component effect : effects) {
+            lines.add(Component.literal("· ").withStyle(ChatFormatting.GRAY)
+                    .append(effect.copy().withStyle(ChatFormatting.AQUA)));
         }
-        graphics.drawString(this.font, text, x, y, color);
+        return lines;
     }
 
-    private int maxWidth(int width) {
-        return Math.max(40, width);
+    private static boolean hasAllocatedConnection(TalentNodeLine node, Map<String, TalentNodeLine> byId) {
+        for (String connection : node.connections()) {
+            TalentNodeLine other = byId.get(connection);
+            if (other != null && other.allocated()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static boolean hasExclusiveConflict(TalentNodeLine node, List<TalentNodeLine> nodes) {
+        if (node.exclusiveGroup().isBlank()) {
+            return false;
+        }
+        for (TalentNodeLine other : nodes) {
+            if (!other.id().equals(node.id()) && other.allocated()
+                    && node.exclusiveGroup().equals(other.exclusiveGroup())) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static void drawTalentNode(GuiGraphics graphics, int cx, int cy, int radius,
+                                       int color, int border, boolean diamond) {
+        if (diamond) {
+            for (int dy = -radius; dy <= radius; dy++) {
+                int half = radius - Math.abs(dy);
+                graphics.fill(cx - half - 1, cy + dy, cx + half + 2, cy + dy + 1, border);
+                graphics.fill(cx - half, cy + dy, cx + half + 1, cy + dy + 1, color);
+            }
+        } else {
+            graphics.fill(cx - radius - 1, cy - radius - 1, cx + radius + 2, cy + radius + 2, border);
+            graphics.fill(cx - radius, cy - radius, cx + radius + 1, cy + radius + 1, color);
+        }
+    }
+
+    private static void drawTreeLine(GuiGraphics graphics, double x1, double y1, double x2, double y2, int color) {
+        double dx = x2 - x1;
+        double dy = y2 - y1;
+        int steps = (int) Math.max(Math.abs(dx), Math.abs(dy));
+        if (steps <= 0) {
+            int x = (int) Math.round(x1);
+            int y = (int) Math.round(y1);
+            graphics.fill(x, y, x + 2, y + 2, color);
+            return;
+        }
+        for (int i = 0; i <= steps; i++) {
+            int x = (int) Math.round(x1 + dx * i / steps);
+            int y = (int) Math.round(y1 + dy * i / steps);
+            graphics.fill(x, y, x + 2, y + 2, color);
+        }
     }
 
     private void renderMastery(GuiGraphics graphics, int left, int top, int right, int bottom) {

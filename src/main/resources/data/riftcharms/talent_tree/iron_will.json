@@ -1,0 +1,22 @@
+{
+  "x": -165,
+  "y": -70,
+  "kind": "keystone",
+  "name_key": "milestone.riftcharms.iron_will",
+  "description_key": "talent.riftcharms.tree.iron_will.desc",
+  "cost": 1,
+  "required_level": 5,
+  "required_mastery": 15,
+  "exclusive_group": "milestone_5",
+  "connections": [
+    "vitality_3"
+  ],
+  "effects": [
+    {
+      "type": "attribute",
+      "attribute": "minecraft:generic.max_health",
+      "amount": 6.0,
+      "operation": "addition"
+    }
+  ]
+}

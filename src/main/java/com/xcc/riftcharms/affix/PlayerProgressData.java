@@ -52,8 +52,7 @@ public final class PlayerProgressData extends SavedData {
                                  int riftLevel,
                                  int riftExp,
                                  int talentPoints,
-                                 Map<ResourceLocation, Integer> allocatedTalents,
-                                 Map<Integer, ResourceLocation> milestoneChoices) {
+                                 Map<ResourceLocation, Integer> allocatedTalents) {
 
         public PlayerSnapshot {
             proficiency = Map.copyOf(proficiency);
@@ -62,7 +61,6 @@ public final class PlayerProgressData extends SavedData {
             presets = List.copyOf(presets);
             bondBonuses = Map.copyOf(bondBonuses);
             allocatedTalents = Map.copyOf(allocatedTalents);
-            milestoneChoices = Map.copyOf(milestoneChoices);
         }
     }
 
@@ -83,10 +81,8 @@ public final class PlayerProgressData extends SavedData {
     private final Map<UUID, Integer> riftExp = new HashMap<>();
     /** 未使用天赋点。 */
     private final Map<UUID, Integer> talentPoints = new HashMap<>();
-    /** 已分配基础天赋：天赋 id -> 等级。 */
+    /** 已分配天赋树节点：节点 id -> 1（保留映射形式兼容快照与旧存档）。 */
     private final Map<UUID, Map<ResourceLocation, Integer>> allocatedTalents = new HashMap<>();
-    /** 已达到的等级里程碑选择：里程碑等级 -> 选项 id。 */
-    private final Map<UUID, Map<Integer, ResourceLocation>> milestoneChoices = new HashMap<>();
 
     public static PlayerProgressData get(MinecraftServer server) {
         return server.overworld().getDataStorage()
@@ -157,21 +153,6 @@ public final class PlayerProgressData extends SavedData {
             if (!loadedTalents.isEmpty()) {
                 data.allocatedTalents.put(playerId, new HashMap<>(loadedTalents));
             }
-            Map<Integer, ResourceLocation> loadedMilestones = new HashMap<>();
-            CompoundTag milestoneTag = playerTag.getCompound("milestones");
-            for (String key : milestoneTag.getAllKeys()) {
-                try {
-                    ResourceLocation option = ResourceLocation.tryParse(milestoneTag.getString(key));
-                    if (option != null) {
-                        loadedMilestones.put(Integer.parseInt(key), option);
-                    }
-                } catch (NumberFormatException ignored) {
-                    // 跳过损坏的里程碑记录
-                }
-            }
-            if (!loadedMilestones.isEmpty()) {
-                data.milestoneChoices.put(playerId, loadedMilestones);
-            }
         }
         return data;
     }
@@ -191,7 +172,6 @@ public final class PlayerProgressData extends SavedData {
         playerIds.addAll(riftExp.keySet());
         playerIds.addAll(talentPoints.keySet());
         playerIds.addAll(allocatedTalents.keySet());
-        playerIds.addAll(milestoneChoices.keySet());
 
         ListTag players = new ListTag();
         for (UUID playerId : playerIds) {
@@ -244,13 +224,6 @@ public final class PlayerProgressData extends SavedData {
             Map<ResourceLocation, Integer> talents = allocatedTalents.get(playerId);
             if (talents != null && !talents.isEmpty()) {
                 playerTag.put("talents", saveProficiency(talents));
-            }
-            Map<Integer, ResourceLocation> milestones = milestoneChoices.get(playerId);
-            if (milestones != null && !milestones.isEmpty()) {
-                CompoundTag milestoneTag = new CompoundTag();
-                milestones.forEach((milestoneLevel, option) -> milestoneTag.putString(
-                        String.valueOf(milestoneLevel), option.toString()));
-                playerTag.put("milestones", milestoneTag);
             }
             if (!playerTag.isEmpty()) {
                 players.add(playerTag);
@@ -589,43 +562,49 @@ public final class PlayerProgressData extends SavedData {
         setDirty();
     }
 
-    public ResourceLocation getMilestoneChoice(UUID playerId, int level) {
-        Map<Integer, ResourceLocation> map = milestoneChoices.get(playerId);
-        return map == null ? null : map.get(level);
-    }
-
-    public Map<Integer, ResourceLocation> getMilestoneChoices(UUID playerId) {
-        Map<Integer, ResourceLocation> map = milestoneChoices.get(playerId);
-        return map == null ? Map.of() : Map.copyOf(map);
-    }
-
-    public void setMilestoneChoice(UUID playerId, int level, ResourceLocation optionId) {
-        if (optionId == null) {
-            Map<Integer, ResourceLocation> map = milestoneChoices.get(playerId);
-            if (map != null) {
-                map.remove(level);
-                if (map.isEmpty()) {
-                    milestoneChoices.remove(playerId);
-                }
-            }
-        } else {
-            milestoneChoices.computeIfAbsent(playerId, ignored -> new HashMap<>()).put(level, optionId);
+    /**
+     * 旧存档迁移：清除非天赋树节点（旧版 {@code vitality/power/fortune} 等）并按旧版 1 点/级全额返还，
+     * 同时忽略旧版 {@code milestones} 字段（里程碑已并入天赋树）。返回本次返还点数。
+     */
+    public int migrateLegacyTalents(UUID playerId) {
+        Map<ResourceLocation, Integer> map = allocatedTalents.get(playerId);
+        if (map == null || map.isEmpty()) {
+            return 0;
         }
-        setDirty();
+        int refunded = 0;
+        boolean changed = false;
+        var iterator = map.entrySet().iterator();
+        while (iterator.hasNext()) {
+            Map.Entry<ResourceLocation, Integer> entry = iterator.next();
+            if (ProgressionCatalog.treeNode(entry.getKey()) == null) {
+                refunded += Math.max(0, entry.getValue());
+                iterator.remove();
+                changed = true;
+            }
+        }
+        if (map.isEmpty()) {
+            allocatedTalents.remove(playerId);
+        }
+        if (changed) {
+            if (refunded > 0) {
+                addTalentPoints(playerId, refunded);
+            }
+            setDirty();
+        }
+        return refunded;
     }
 
-    /** 天赋洗点：清空基础天赋与里程碑选择，并返还已消耗的全部天赋点。 */
+    /** 天赋洗点：清空天赋树并返还已消耗的全部天赋点。 */
     public int resetTalents(UUID playerId) {
         int refunded = 0;
         Map<ResourceLocation, Integer> talents = allocatedTalents.remove(playerId);
         if (talents != null) {
             for (Map.Entry<ResourceLocation, Integer> entry : talents.entrySet()) {
-                var definition = ProgressionCatalog.talent(entry.getKey());
-                int cost = definition == null ? 1 : definition.costPerRank();
+                ProgressionCatalog.TalentNodeDef definition = ProgressionCatalog.treeNode(entry.getKey());
+                int cost = definition == null ? 1 : definition.cost();
                 refunded += Math.max(0, entry.getValue()) * cost;
             }
         }
-        milestoneChoices.remove(playerId);
         if (refunded > 0) {
             addTalentPoints(playerId, refunded);
         }
@@ -646,7 +625,6 @@ public final class PlayerProgressData extends SavedData {
         riftExp.remove(playerId);
         talentPoints.remove(playerId);
         allocatedTalents.remove(playerId);
-        milestoneChoices.remove(playerId);
         setDirty();
     }
 
@@ -673,8 +651,7 @@ public final class PlayerProgressData extends SavedData {
                 getRiftLevel(playerId),
                 getRiftExp(playerId),
                 getTalentPoints(playerId),
-                getAllocatedTalents(playerId),
-                getMilestoneChoices(playerId)));
+                getAllocatedTalents(playerId)));
         setDirty();
     }
 
@@ -749,11 +726,6 @@ public final class PlayerProgressData extends SavedData {
             allocatedTalents.remove(playerId);
         } else {
             allocatedTalents.put(playerId, new HashMap<>(snapshot.allocatedTalents()));
-        }
-        if (snapshot.milestoneChoices().isEmpty()) {
-            milestoneChoices.remove(playerId);
-        } else {
-            milestoneChoices.put(playerId, new HashMap<>(snapshot.milestoneChoices()));
         }
         setDirty();
         return true;
@@ -914,18 +886,6 @@ public final class PlayerProgressData extends SavedData {
     }
 
     private static PlayerSnapshot readSnapshot(CompoundTag tag) {
-        Map<Integer, ResourceLocation> milestones = new HashMap<>();
-        CompoundTag milestoneTag = tag.getCompound("milestones");
-        for (String key : milestoneTag.getAllKeys()) {
-            try {
-                ResourceLocation option = ResourceLocation.tryParse(milestoneTag.getString(key));
-                if (option != null) {
-                    milestones.put(Integer.parseInt(key), option);
-                }
-            } catch (NumberFormatException ignored) {
-                // 忽略损坏的里程碑记录
-            }
-        }
         return new PlayerSnapshot(
                 readProficiency(tag.getCompound("proficiency")),
                 readLocations(tag.getList("passives", Tag.TAG_STRING)),
@@ -938,8 +898,7 @@ public final class PlayerProgressData extends SavedData {
                 Math.max(1, tag.getInt("rift_level")),
                 Math.max(0, tag.getInt("rift_exp")),
                 Math.max(0, tag.getInt("talent_points")),
-                readProficiency(tag.getCompound("talents")),
-                milestones);
+                readProficiency(tag.getCompound("talents")));
     }
 
     private static CompoundTag writeSnapshot(PlayerSnapshot snapshot) {
@@ -964,12 +923,6 @@ public final class PlayerProgressData extends SavedData {
         CompoundTag talents = saveProficiency(snapshot.allocatedTalents());
         if (!talents.isEmpty()) {
             tag.put("talents", talents);
-        }
-        if (!snapshot.milestoneChoices().isEmpty()) {
-            CompoundTag milestones = new CompoundTag();
-            snapshot.milestoneChoices().forEach((level, option) ->
-                    milestones.putString(String.valueOf(level), option.toString()));
-            tag.put("milestones", milestones);
         }
         return tag;
     }

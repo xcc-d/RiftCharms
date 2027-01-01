@@ -164,8 +164,10 @@
 - 掉落概率受难度倍率与玩家「幸运」属性修正（最终概率封顶 100%）；当前不设额外的缺共鸣专属倍率，所有概率掉落统一按基础概率 × 难度 × 幸运计算
 
 ### D6.6 等级、经验与倒地惩罚
-- 独立副本等级系统（与熟练度无关）：`data/riftcharms/progression/player_levels.json`、`talents/<id>.json`、`talent_milestones/<level>.json`；副本结束时统一发放经验（每层清房累计 + 通关奖励，均乘难度经验倍率）
-- 升到等级里程碑可选择一次性常驻副本 Buff；天赋消耗天赋点按 rank 叠加属性效果，经统一效果运行时生效；支持洗点（重置已分配天赋与里程碑选择并返还已花点数，未来加入洗点药水）
+- 独立副本等级系统（与熟练度无关）：`data/riftcharms/progression/player_levels.json`；副本结束时统一发放经验（每层清房累计 + 通关奖励，均乘难度经验倍率）
+- 天赋树（PoE 式节点树，数据目录 `data/riftcharms/talent_tree/<node>.json`）：节点字段 `name_key`、`description_key`、`x`、`y`、`kind`（`start`/`minor`/`notable`/`keystone`）、`cost`、`required_level`（地牢等级）、`required_mastery`（专精总等级 = 7 条熟练度等级之和）、`exclusive_group`、`connections`、`effects`；`start` 节点自动点亮，其余节点需要与已点亮节点相邻、地牢等级与专精总等级达标且天赋点足够，经统一效果运行时生效
+- 旧版 5/10 级里程碑三选一 Buff 并入天赋树作为 `keystone` 节点，并用 `exclusive_group` 保持同里程碑只能选择一个；支持洗点（全额返还已花天赋点，未来加入洗点药水）
+- 旧存档迁移：加载/首次访问时清空非天赋树节点（旧版 `vitality`/`power`/`fortune` 与旧版里程碑选择），按旧版 1 点/级全额返还天赋点，随后按新树重新分配
 - 死亡次数衰减：`经验 = 原经验 × (1 - 0.05 × min(d, 4))`，最低保留 80%；主动放弃按死亡处理（死亡次数 +1）
 - 副本内死亡不直接退出：进入倒地观战（旁观模式、不可移动、无敌）；队友靠近 3 格内按住潜行（Shift）且保持不动交互满 8 秒（160 tick）可救起（中途移动/松开潜行则重新读条），清房立即复活倒地者；若无队友交互则一直等待到房间清空；全队存活成员归零则团灭退出并施加死亡惩罚
 - 死亡退出/主动放弃惩罚：装备当前耐久减半（至少留 1 点）、返回主世界后生命与饱食度 3–5、缓慢 + 虚弱 60 秒；正常通关不施加惩罚；进入不剥离物品、死亡也不掉落物品
@@ -408,7 +410,7 @@
 - 技能调试：`skill equip/unequip` 与面板共用同一套服务端校验（解锁、栏位上限、同熟练度等级全局唯一），失败返回具体原因
 - 栏位上限：`slots passive/active` 修改持久化栏位加值（被动上限 0..4，主动按键位 0..3），缩减时从装配列表末尾自动卸下超出的技能并重算效果；`slots charm` 通过 Curios 槽位扩容/缩容调整裂隙饰品栏位（安全范围 1..16，允许调试/奖励超过占位上限 7），缩减时若待移除栏位仍佩戴饰品则拒绝并提示，避免物品丢失
 - 网络/存档：共鸣加值、被动/主动栏位加值随 `PlayerProgressData` 持久化（新增 NBT 字段 `bond_bonus`、`passive_slot_bonus`、`active_slot_bonus`，旧存档缺省为 0）
-- 状态快照：每名玩家仅保留一份快照（`snapshot` NBT 字段），包含专精点数、已装配被动/主动、预设、共鸣加值、被动/主动栏位加值与裂隙饰品栏位数量；回溯时整体替换上述进度并用快照覆盖当前状态，同时把裂隙饰品栏位扩/缩回快照数量（待移除栏位仍佩戴饰品时拒绝回溯，避免丢失物品）；`state reset` 与回溯均不会删除快照本身，因此重置后仍可回溯
+- 状态快照：每名玩家仅保留一份快照（`snapshot` NBT 字段），包含专精点数、已装配被动/主动、预设、共鸣加值、被动/主动栏位加值与裂隙饰品栏位数量，以及副本等级/经验/天赋点/已点亮天赋树节点；回溯时整体替换上述进度并用快照覆盖当前状态，同时把裂隙饰品栏位扩/缩回快照数量（待移除栏位仍佩戴饰品时拒绝回溯，避免丢失物品）；`state reset` 与回溯均不会删除快照本身，因此重置后仍可回溯
 
 ## D17 地牢 MVP 数据与网络
 
@@ -416,8 +418,8 @@
   - `dungeons/<id>.json`：`recommended_level`、`floors[]`（`type` = `combat`/`boss`、`rooms[]` 模板 id、`branch`、`branch_rooms[]`、`mobs[]` 出生表、`exp_reward`）、`difficulties{id: {mob_health,mob_damage,loot_multiplier,exp_multiplier}}`、`boss`、`boss_loot[]`（`item`、`min`、`max`、`weight`、`chance`、`guaranteed`）、`completion_exp`、`branch_events[]`（暂为占位元数据）
   - `dungeon_rooms/<id>.json`：`width`、`depth`、`height`、`floor_block`/`wall_block`/`accent_block`/`light_block`、`entry`/`exit`/`branch_portal` 与 `spawn_points[]` 局部坐标
   - `bosses/<id>.json`：`entity`、`name_key`、`max_health`、`attack_damage`、`armor`、`speed`、`skills[]`（`type` = `circle`/`cone`/`line`、`radius`、`length`、`angle_degrees`、`telegraph_ticks`、`cooldown_ticks`、`damage`）
-  - `progression/player_levels.json`：`max_level`、`talent_points_per_level`、`exp_to_next[]`；`talents/<id>.json`：`name_key`、`max_rank`、`cost_per_rank`、`required_level`、`effects[]`；`talent_milestones/<level>.json`：`level`、`options[]`（`id`、`name_key`、`effects[]`）
-- 进度持久化：`PlayerProgressData` 新增 `rift_level`、`rift_exp`、`talent_points`、`talents`、`milestones` 字段，并纳入状态快照；`SkillEquipResult.LOCKED` 表示地牢内锁定
-- 网络通道：`riftcharms:dungeon` v4（发起者队伍界面快照含难度/倒计时/成员状态、被邀请者准备/拒绝弹窗、确认开始入场、取消邀请、分支试炼选择与响应、Boss 范围预警同步、战利品结算弹窗、主动放弃）；`riftcharms:talent` v1（请求快照、分配天赋/洗点/选择里程碑、快照回发，服务端统一通过 `SnapshotMessage` 回包）；角色面板第 4 页签为天赋页
+  - `progression/player_levels.json`：`max_level`、`talent_points_per_level`、`exp_to_next[]`；`talent_tree/<node>.json`：`name_key`、`description_key`、`x`、`y`、`kind`（`start`/`minor`/`notable`/`keystone`）、`cost`、`required_level`、`required_mastery`、`exclusive_group`、`connections[]`、`effects[]`（首版 25 个节点，属性数值与门槛均为占位值）
+- 进度持久化：`PlayerProgressData` 新增 `rift_level`、`rift_exp`、`talent_points`、`talents`（节点 id -> 1）字段，并纳入状态快照；旧版里程碑字段不再写入；`SkillEquipResult.LOCKED` 表示地牢内锁定
+- 网络通道：`riftcharms:dungeon` v4（发起者队伍界面快照含难度/倒计时/成员状态、被邀请者准备/拒绝弹窗、确认开始入场、取消邀请、分支试炼选择与响应、Boss 范围预警同步、战利品结算弹窗、主动放弃）；`riftcharms:talent` v2（请求快照、点亮节点/洗点、快照回发含节点坐标/类型/连线/门槛/已点亮/可点亮与专精总等级，服务端统一通过 `SnapshotMessage` 回包）；角色面板第 4 页签为可平移缩放的天赋树画布（滚轮缩放、拖拽平移、点击节点加点、悬停提示）
 - 小羁绊 MVP 数据：新增 `tag_swift` / `tag_guard` / `tag_focus` 3 个标签、6 件小羁绊饰品（`charm_windstep`、`charm_nimble_ring`、`charm_ironroot`、`charm_stoneheart`、`charm_clear_mind`、`charm_focus_lens`），每个标签 2–3 档阈值且不设 6 档；新增物品 `rift_key`、`rift_shard`
 - 所有等级经验、天赋数值、Boss 血量/伤害、技能冷却与掉落概率均为占位值（待平衡调整）；首次推荐等级为 1

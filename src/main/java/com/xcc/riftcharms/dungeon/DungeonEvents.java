@@ -31,8 +31,7 @@ public final class DungeonEvents {
         event.addListener(new DungeonCatalog.RoomsListener());
         event.addListener(new DungeonCatalog.BossesListener());
         event.addListener(new ProgressionCatalog.LevelsListener());
-        event.addListener(new ProgressionCatalog.TalentsListener());
-        event.addListener(new ProgressionCatalog.MilestonesListener());
+        event.addListener(new ProgressionCatalog.TalentTreeListener());
     }
 
     @SubscribeEvent

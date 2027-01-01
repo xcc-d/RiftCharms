@@ -1,0 +1,22 @@
+{
+  "x": 85,
+  "y": -70,
+  "kind": "notable",
+  "name_key": "talent.riftcharms.tree.power_notable",
+  "description_key": "talent.riftcharms.tree.power_notable.desc",
+  "cost": 1,
+  "required_level": 3,
+  "required_mastery": 11,
+  "exclusive_group": "",
+  "connections": [
+    "power_2"
+  ],
+  "effects": [
+    {
+      "type": "attribute",
+      "attribute": "minecraft:generic.attack_damage",
+      "amount": 1.5,
+      "operation": "addition"
+    }
+  ]
+}

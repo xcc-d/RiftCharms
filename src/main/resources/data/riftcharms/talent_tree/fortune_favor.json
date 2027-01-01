@@ -1,0 +1,22 @@
+{
+  "x": 0,
+  "y": 207,
+  "kind": "keystone",
+  "name_key": "milestone.riftcharms.fortune_favor",
+  "description_key": "talent.riftcharms.tree.fortune_favor.desc",
+  "cost": 1,
+  "required_level": 10,
+  "required_mastery": 27,
+  "exclusive_group": "milestone_10",
+  "connections": [
+    "fortune_notable_2"
+  ],
+  "effects": [
+    {
+      "type": "attribute",
+      "attribute": "minecraft:generic.luck",
+      "amount": 3.0,
+      "operation": "addition"
+    }
+  ]
+}

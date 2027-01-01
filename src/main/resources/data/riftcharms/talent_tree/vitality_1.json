@@ -1,0 +1,23 @@
+{
+  "x": -45,
+  "y": -35,
+  "kind": "minor",
+  "name_key": "talent.riftcharms.tree.vitality_minor",
+  "description_key": "",
+  "cost": 1,
+  "required_level": 1,
+  "required_mastery": 7,
+  "exclusive_group": "",
+  "connections": [
+    "origin",
+    "vitality_2"
+  ],
+  "effects": [
+    {
+      "type": "attribute",
+      "attribute": "minecraft:generic.max_health",
+      "amount": 2.0,
+      "operation": "addition"
+    }
+  ]
+}

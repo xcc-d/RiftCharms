@@ -1,0 +1,23 @@
+{
+  "x": 0,
+  "y": 172,
+  "kind": "notable",
+  "name_key": "talent.riftcharms.tree.fortune_notable",
+  "description_key": "talent.riftcharms.tree.fortune_notable.desc",
+  "cost": 1,
+  "required_level": 8,
+  "required_mastery": 21,
+  "exclusive_group": "",
+  "connections": [
+    "fortune_4",
+    "fortune_favor"
+  ],
+  "effects": [
+    {
+      "type": "attribute",
+      "attribute": "minecraft:generic.luck",
+      "amount": 3.0,
+      "operation": "addition"
+    }
+  ]
+}
