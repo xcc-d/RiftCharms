@@ -13,5 +13,7 @@
   "item.riftcharms.charm_icicle_loop": "垂冰指环",
   "item.riftcharms.charm_hollow_orb": "空心法珠",
   "curios.identifier.rift_charm": "裂隙饰品",
-  "curios.modifiers.rift_charm": "佩戴于裂隙饰品栏时："
+  "curios.modifiers.rift_charm": "佩戴于裂隙饰品栏时：",
+  "command.riftcharms.tagcount.empty": "当前没有已装备的裂隙饰品标签。",
+  "command.riftcharms.tagcount.line": "%s：%s"
 }
