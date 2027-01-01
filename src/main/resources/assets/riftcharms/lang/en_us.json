@@ -227,7 +227,7 @@
   "message.riftcharms.dungeon.member_busy": "%s is already in a dungeon.",
   "message.riftcharms.dungeon.enter": "Entered Rift Dungeon (recommended Lv.%s, difficulty %s, %s players)",
   "message.riftcharms.dungeon.floor_enter": "Floor %s / %s",
-  "message.riftcharms.dungeon.floor_cleared": "Floor cleared!",
+  "message.riftcharms.dungeon.floor_cleared": "Floor cleared! Step on the exit portal to go to the next floor.",
   "message.riftcharms.dungeon.floor_cleared_branch": "Floor cleared! Step on the exit to go down, or on the branch portal for a special trial.",
   "message.riftcharms.dungeon.branch_entered": "Branch trial: step on the central altar to accept the trial (boon and bane), or step on the return pad ahead-left of the entrance to leave.",
   "message.riftcharms.dungeon.branch_accepted": "Trial accepted: Strength and Weakness applied, +1 Rift Shard.",

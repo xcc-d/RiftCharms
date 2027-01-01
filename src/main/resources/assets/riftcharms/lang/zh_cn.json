@@ -227,7 +227,7 @@
   "message.riftcharms.dungeon.member_busy": "%s 已经在地牢中",
   "message.riftcharms.dungeon.enter": "进入裂隙地牢（推荐 Lv.%s，难度 %s，%s 人）",
   "message.riftcharms.dungeon.floor_enter": "第 %s / %s 层",
-  "message.riftcharms.dungeon.floor_cleared": "本层已清空！",
+  "message.riftcharms.dungeon.floor_cleared": "本层已清空！踩上出口传送点前往下一层。",
   "message.riftcharms.dungeon.floor_cleared_branch": "本层已清空！踩出口前往下一层，或踩分支传送点进入特殊试炼。",
   "message.riftcharms.dungeon.branch_entered": "进入分支试炼：踩房间中央的祭坛接受试炼（增益与负面并存），或踩入口左前方的返回点离开。",
   "message.riftcharms.dungeon.branch_accepted": "你接受了试炼：获得力量与虚弱，并得到 1 个裂隙残晶。",

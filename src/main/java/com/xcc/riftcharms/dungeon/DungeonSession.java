@@ -737,6 +737,10 @@ final class DungeonSession {
             return;
         }
         long now = level.getGameTime();
+        ensureFloorProgress(server, level);
+        if (finished || awaitingDeathExit) {
+            return;
+        }
         tickDowned(server, now);
         tickPortals(server);
         if (finished) {
@@ -758,6 +762,39 @@ final class DungeonSession {
                             "message.riftcharms.dungeon.boss_exit_countdown", seconds), true);
                 }
             }
+        }
+    }
+
+    /** 兜底校验刷怪追踪与传送点：实际怪物已清空但事件漏掉时补触发清房，传送点被覆盖时补放。 */
+    private void ensureFloorProgress(MinecraftServer server, ServerLevel level) {
+        DungeonCatalog.FloorDef floor = definition.floors().get(floorIndex);
+        boolean bossFloor = "boss".equalsIgnoreCase(floor.type());
+        if (!branchRoom && !floorCleared && !bossFloor) {
+            if (!mobUuids.isEmpty()) {
+                var iterator = mobUuids.iterator();
+                while (iterator.hasNext()) {
+                    UUID id = iterator.next();
+                    Entity entity = level.getEntity(id);
+                    if (entity == null || !entity.isAlive()) {
+                        iterator.remove();
+                    }
+                }
+            }
+            if (mobUuids.isEmpty()) {
+                onFloorCleared(server);
+            }
+        }
+        if (branchRoom || !floorCleared) {
+            return;
+        }
+        if (exitPoint != null && (exitMarker == null
+                || !level.getBlockState(exitMarker).is(Blocks.LODESTONE))) {
+            exitMarker = marker(originX, originZ, exitPoint, null, level);
+        }
+        if (floor.branch() && branchPortalPoint != null && branchUsedFloor != floorIndex
+                && (branchMarker == null
+                || !level.getBlockState(branchMarker).is(Blocks.LODESTONE))) {
+            branchMarker = marker(originX, originZ, branchPortalPoint, null, level);
         }
     }
 
