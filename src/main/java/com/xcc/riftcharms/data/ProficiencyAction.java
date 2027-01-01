@@ -9,14 +9,26 @@ import java.util.Arrays;
  */
 public enum ProficiencyAction {
 
-    /** 近战造成伤害。 */
+    /** 奔跑移动距离（按格计）。 */
+    SPRINT_DISTANCE("sprint_distance"),
+
+    /** 普通行走距离（按格计）。 */
+    WALK_DISTANCE("walk_distance"),
+
+    /** 近战对生物造成伤害。 */
     MELEE_DAMAGE("melee_damage"),
 
-    /** 低血量时造成伤害。 */
-    LOW_HEALTH_DAMAGE("low_health_damage"),
+    /** 击杀生物。 */
+    MOB_KILL("mob_kill"),
 
-    /** 低血量时击杀。 */
-    LOW_HEALTH_KILL("low_health_kill");
+    /** 受到伤害。 */
+    DAMAGE_TAKEN("damage_taken"),
+
+    /** 进食一次。 */
+    EAT_FOOD("eat_food"),
+
+    /** 挖掘方块（手持镐）。 */
+    MINE_BLOCK("mine_block");
 
     public static final Codec<ProficiencyAction> CODEC = Codec.STRING.comapFlatMap(
             name -> Arrays.stream(values())

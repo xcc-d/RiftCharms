@@ -1,12 +1,16 @@
 package com.xcc.riftcharms.tag;
 
 import com.xcc.riftcharms.RiftCharms;
+import com.xcc.riftcharms.affix.ActiveSkillCatalog;
+import com.xcc.riftcharms.affix.ActiveSkillSelection;
 import com.xcc.riftcharms.affix.PassiveCatalog;
 import com.xcc.riftcharms.affix.PassiveEffects;
 import com.xcc.riftcharms.affix.PassiveSelection;
 import com.xcc.riftcharms.affix.PlayerProgressData;
 import com.xcc.riftcharms.affix.ProficiencyManager;
 import com.xcc.riftcharms.affix.ProficiencyTables;
+import com.xcc.riftcharms.affix.SkillPresets;
+import com.xcc.riftcharms.data.ActiveSkillDefinition;
 import com.xcc.riftcharms.data.EffectDescription;
 import com.xcc.riftcharms.data.PassiveDefinition;
 import com.xcc.riftcharms.data.ProficiencyTable;
@@ -34,12 +38,11 @@ import net.minecraftforge.network.simple.SimpleChannel;
 
 /**
  * 角色信息面板的数据同步（roadmap P0-T12 / P0-T06 / P0-T07）：
- * 客户端打开面板时请求，服务端根据 TagTracker / TagThresholds / 熟练度 / 被动生成快照并回发；
- * 客户端点击被动行时通过独立消息请求切换装配。
+ * 客户端打开面板或操作技能时请求，服务端生成当前快照并回发。
  */
 public final class CharacterInfoNetwork {
 
-    private static final String PROTOCOL_VERSION = "2";
+    private static final String PROTOCOL_VERSION = "3";
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(RiftCharms.MODID, "character_info"),
             () -> PROTOCOL_VERSION, PROTOCOL_VERSION::equals, PROTOCOL_VERSION::equals);
@@ -53,15 +56,25 @@ public final class CharacterInfoNetwork {
     public record TagLine(String tagId, int count, List<TierLine> tiers) {
     }
 
-    public record MasteryLine(String tagId, double points, int level, int maxLevel, double nextThreshold) {
+    public record MasteryLine(String trackId, double points, int level, int maxLevel,
+                              double nextThreshold, double levelFloor) {
     }
 
-    public record PassiveLine(String id, String tagId, int level, boolean unlocked, boolean equipped,
+    public record PassiveLine(String id, String proficiency, int level, boolean unlocked, boolean equipped,
                               boolean active, List<String> effectJson) {
     }
 
+    public record ActiveSkillLine(String id, String proficiency, int level, int cooldownTicks,
+                                  boolean unlocked, boolean equipped) {
+    }
+
+    public record PresetLine(int slot, boolean saved) {
+    }
+
     public record Snapshot(List<TagLine> tags, List<MasteryLine> masteries, List<PassiveLine> passives,
-                           int passiveSlotsUsed, int passiveSlotsLimit) {
+                           List<ActiveSkillLine> activeSkills, List<PresetLine> presets,
+                           int passiveSlotsUsed, int passiveSlotsLimit,
+                           int activeSlotsUsed, int activeSlotsLimit) {
     }
 
     public record RequestMessage() {
@@ -85,26 +98,60 @@ public final class CharacterInfoNetwork {
         }
     }
 
-    public record TogglePassiveMessage(String passiveId) {
+    public record SkillActionMessage(String kind, String id) {
 
         public void encode(FriendlyByteBuf buffer) {
-            buffer.writeUtf(passiveId);
+            buffer.writeUtf(kind);
+            buffer.writeUtf(id);
         }
 
-        public static TogglePassiveMessage decode(FriendlyByteBuf buffer) {
-            return new TogglePassiveMessage(buffer.readUtf());
+        public static SkillActionMessage decode(FriendlyByteBuf buffer) {
+            return new SkillActionMessage(buffer.readUtf(), buffer.readUtf());
         }
 
-        public static void handle(TogglePassiveMessage message, Supplier<NetworkEvent.Context> contextSupplier) {
+        public static void handle(SkillActionMessage message, Supplier<NetworkEvent.Context> contextSupplier) {
             NetworkEvent.Context context = contextSupplier.get();
             context.enqueueWork(() -> {
                 ServerPlayer player = context.getSender();
                 if (player == null) {
                     return;
                 }
-                ResourceLocation id = ResourceLocation.tryParse(message.passiveId());
+                ResourceLocation id = ResourceLocation.tryParse(message.id());
                 if (id != null) {
-                    PassiveSelection.toggle(player, id);
+                    if ("passive".equals(message.kind())) {
+                        PassiveSelection.toggle(player, id);
+                    } else if ("active".equals(message.kind())) {
+                        ActiveSkillSelection.toggle(player, id);
+                    }
+                }
+                CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), buildSnapshot(player));
+            });
+            context.setPacketHandled(true);
+        }
+    }
+
+    public record PresetActionMessage(int slot, boolean save) {
+
+        public void encode(FriendlyByteBuf buffer) {
+            buffer.writeVarInt(slot);
+            buffer.writeBoolean(save);
+        }
+
+        public static PresetActionMessage decode(FriendlyByteBuf buffer) {
+            return new PresetActionMessage(buffer.readVarInt(), buffer.readBoolean());
+        }
+
+        public static void handle(PresetActionMessage message, Supplier<NetworkEvent.Context> contextSupplier) {
+            NetworkEvent.Context context = contextSupplier.get();
+            context.enqueueWork(() -> {
+                ServerPlayer player = context.getSender();
+                if (player == null) {
+                    return;
+                }
+                if (message.save()) {
+                    SkillPresets.save(player, message.slot());
+                } else {
+                    SkillPresets.load(player, message.slot());
                 }
                 CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), buildSnapshot(player));
             });
@@ -113,7 +160,9 @@ public final class CharacterInfoNetwork {
     }
 
     public record SnapshotMessage(List<TagLine> tags, List<MasteryLine> masteries, List<PassiveLine> passives,
-                                  int passiveSlotsUsed, int passiveSlotsLimit) {
+                                  List<ActiveSkillLine> activeSkills, List<PresetLine> presets,
+                                  int passiveSlotsUsed, int passiveSlotsLimit,
+                                  int activeSlotsUsed, int activeSlotsLimit) {
 
         public void encode(FriendlyByteBuf buffer) {
             buffer.writeVarInt(tags.size());
@@ -132,16 +181,17 @@ public final class CharacterInfoNetwork {
             }
             buffer.writeVarInt(masteries.size());
             for (MasteryLine mastery : masteries) {
-                buffer.writeUtf(mastery.tagId());
+                buffer.writeUtf(mastery.trackId());
                 buffer.writeDouble(mastery.points());
                 buffer.writeVarInt(mastery.level());
                 buffer.writeVarInt(mastery.maxLevel());
                 buffer.writeDouble(mastery.nextThreshold());
+                buffer.writeDouble(mastery.levelFloor());
             }
             buffer.writeVarInt(passives.size());
             for (PassiveLine passive : passives) {
                 buffer.writeUtf(passive.id());
-                buffer.writeUtf(passive.tagId());
+                buffer.writeUtf(passive.proficiency());
                 buffer.writeVarInt(passive.level());
                 buffer.writeBoolean(passive.unlocked());
                 buffer.writeBoolean(passive.equipped());
@@ -151,8 +201,24 @@ public final class CharacterInfoNetwork {
                     buffer.writeUtf(json, 32767);
                 }
             }
+            buffer.writeVarInt(activeSkills.size());
+            for (ActiveSkillLine skill : activeSkills) {
+                buffer.writeUtf(skill.id());
+                buffer.writeUtf(skill.proficiency());
+                buffer.writeVarInt(skill.level());
+                buffer.writeVarInt(skill.cooldownTicks());
+                buffer.writeBoolean(skill.unlocked());
+                buffer.writeBoolean(skill.equipped());
+            }
+            buffer.writeVarInt(presets.size());
+            for (PresetLine preset : presets) {
+                buffer.writeVarInt(preset.slot());
+                buffer.writeBoolean(preset.saved());
+            }
             buffer.writeVarInt(passiveSlotsUsed);
             buffer.writeVarInt(passiveSlotsLimit);
+            buffer.writeVarInt(activeSlotsUsed);
+            buffer.writeVarInt(activeSlotsLimit);
         }
 
         public static SnapshotMessage decode(FriendlyByteBuf buffer) {
@@ -179,13 +245,13 @@ public final class CharacterInfoNetwork {
             List<MasteryLine> masteries = new ArrayList<>(masteryCount);
             for (int i = 0; i < masteryCount; i++) {
                 masteries.add(new MasteryLine(buffer.readUtf(), buffer.readDouble(), buffer.readVarInt(),
-                        buffer.readVarInt(), buffer.readDouble()));
+                        buffer.readVarInt(), buffer.readDouble(), buffer.readDouble()));
             }
             int passiveCount = buffer.readVarInt();
             List<PassiveLine> passives = new ArrayList<>(passiveCount);
             for (int i = 0; i < passiveCount; i++) {
                 String id = buffer.readUtf();
-                String tagId = buffer.readUtf();
+                String proficiency = buffer.readUtf();
                 int level = buffer.readVarInt();
                 boolean unlocked = buffer.readBoolean();
                 boolean equipped = buffer.readBoolean();
@@ -195,13 +261,27 @@ public final class CharacterInfoNetwork {
                 for (int j = 0; j < effectCount; j++) {
                     effects.add(buffer.readUtf(32767));
                 }
-                passives.add(new PassiveLine(id, tagId, level, unlocked, equipped, active,
+                passives.add(new PassiveLine(id, proficiency, level, unlocked, equipped, active,
                         List.copyOf(effects)));
             }
-            int slotsUsed = buffer.readVarInt();
-            int slotsLimit = buffer.readVarInt();
+            int activeCount = buffer.readVarInt();
+            List<ActiveSkillLine> activeSkills = new ArrayList<>(activeCount);
+            for (int i = 0; i < activeCount; i++) {
+                activeSkills.add(new ActiveSkillLine(buffer.readUtf(), buffer.readUtf(), buffer.readVarInt(),
+                        buffer.readVarInt(), buffer.readBoolean(), buffer.readBoolean()));
+            }
+            int presetCount = buffer.readVarInt();
+            List<PresetLine> presets = new ArrayList<>(presetCount);
+            for (int i = 0; i < presetCount; i++) {
+                presets.add(new PresetLine(buffer.readVarInt(), buffer.readBoolean()));
+            }
+            int passiveUsed = buffer.readVarInt();
+            int passiveLimit = buffer.readVarInt();
+            int activeUsed = buffer.readVarInt();
+            int activeLimit = buffer.readVarInt();
             return new SnapshotMessage(List.copyOf(tags), List.copyOf(masteries), List.copyOf(passives),
-                    slotsUsed, slotsLimit);
+                    List.copyOf(activeSkills), List.copyOf(presets),
+                    passiveUsed, passiveLimit, activeUsed, activeLimit);
         }
 
         public static void handle(SnapshotMessage message, Supplier<NetworkEvent.Context> contextSupplier) {
@@ -209,19 +289,24 @@ public final class CharacterInfoNetwork {
             context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
                     () -> () -> com.xcc.riftcharms.client.CharacterInfoClientState.accept(
                             new Snapshot(message.tags(), message.masteries(), message.passives(),
-                                    message.passiveSlotsUsed(), message.passiveSlotsLimit()))));
+                                    message.activeSkills(), message.presets(),
+                                    message.passiveSlotsUsed(), message.passiveSlotsLimit(),
+                                    message.activeSlotsUsed(), message.activeSlotsLimit()))));
             context.setPacketHandled(true);
         }
     }
 
-    /** 在模组构造期间注册请求、快照与被动切换消息。 */
+    /** 在模组构造期间注册请求、快照、技能操作与预设操作消息。 */
     public static void register() {
         CHANNEL.registerMessage(0, RequestMessage.class, RequestMessage::encode, RequestMessage::decode,
                 RequestMessage::handle, Optional.of(NetworkDirection.PLAY_TO_SERVER));
         CHANNEL.registerMessage(1, SnapshotMessage.class, SnapshotMessage::encode, SnapshotMessage::decode,
                 SnapshotMessage::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
-        CHANNEL.registerMessage(2, TogglePassiveMessage.class, TogglePassiveMessage::encode,
-                TogglePassiveMessage::decode, TogglePassiveMessage::handle,
+        CHANNEL.registerMessage(2, SkillActionMessage.class, SkillActionMessage::encode,
+                SkillActionMessage::decode, SkillActionMessage::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(3, PresetActionMessage.class, PresetActionMessage::encode,
+                PresetActionMessage::decode, PresetActionMessage::handle,
                 Optional.of(NetworkDirection.PLAY_TO_SERVER));
     }
 
@@ -230,9 +315,20 @@ public final class CharacterInfoNetwork {
         CHANNEL.sendToServer(new RequestMessage());
     }
 
-    /** 客户端请求切换某被动的装配状态。 */
     public static void togglePassive(ResourceLocation passiveId) {
-        CHANNEL.sendToServer(new TogglePassiveMessage(passiveId.toString()));
+        CHANNEL.sendToServer(new SkillActionMessage("passive", passiveId.toString()));
+    }
+
+    public static void toggleActive(ResourceLocation activeId) {
+        CHANNEL.sendToServer(new SkillActionMessage("active", activeId.toString()));
+    }
+
+    public static void savePreset(int slot) {
+        CHANNEL.sendToServer(new PresetActionMessage(slot, true));
+    }
+
+    public static void loadPreset(int slot) {
+        CHANNEL.sendToServer(new PresetActionMessage(slot, false));
     }
 
     private static SnapshotMessage buildSnapshot(ServerPlayer player) {
@@ -263,38 +359,65 @@ public final class CharacterInfoNetwork {
         ProficiencyTables.tables().entrySet().stream()
                 .sorted(Map.Entry.comparingByKey())
                 .forEach(entry -> {
-                    ResourceLocation schoolId = entry.getKey();
+                    ResourceLocation trackId = entry.getKey();
                     ProficiencyTable table = entry.getValue();
-                    double points = ProficiencyManager.getPoints(player, schoolId);
+                    double points = ProficiencyManager.getPoints(player, trackId);
                     int level = table.levelForPoints(points);
-                    masteries.add(new MasteryLine(schoolId.toString(), points, level, table.maxLevel(),
-                            table.nextThreshold(level)));
+                    masteries.add(new MasteryLine(trackId.toString(), points, level, table.maxLevel(),
+                            table.nextThreshold(level), table.levelFloor(level)));
                 });
 
         MinecraftServer server = player.getServer();
-        List<ResourceLocation> equipped = server == null
+        PlayerProgressData progress = server == null ? null : PlayerProgressData.get(server);
+        List<ResourceLocation> equippedPassives = progress == null
                 ? List.of()
-                : PlayerProgressData.get(server).getEquippedPassives(player.getUUID());
+                : progress.getEquippedPassives(player.getUUID());
+        List<ResourceLocation> equippedActives = progress == null
+                ? List.of()
+                : progress.getEquippedActives(player.getUUID());
+
         List<PassiveLine> passives = new ArrayList<>();
         PassiveCatalog.all().entrySet().stream()
                 .sorted(Comparator.comparing((Map.Entry<ResourceLocation, PassiveDefinition> entry) ->
-                                entry.getValue().tag())
+                                entry.getValue().proficiency())
                         .thenComparingInt(entry -> entry.getValue().level())
                         .thenComparing(Map.Entry::getKey))
                 .forEach(entry -> {
                     ResourceLocation passiveId = entry.getKey();
                     PassiveDefinition definition = entry.getValue();
                     boolean unlocked = PassiveEffects.isUnlocked(player, definition);
-                    boolean isEquipped = equipped.contains(passiveId);
-                    boolean active = isEquipped && unlocked && PassiveEffects.conditionMet(player, definition);
+                    boolean isEquipped = equippedPassives.contains(passiveId);
                     List<String> effectJson = definition.effects().stream()
                             .map(effect -> Component.Serializer.toJson(EffectDescription.describe(effect)))
                             .toList();
-                    passives.add(new PassiveLine(passiveId.toString(), definition.tag().toString(),
-                            definition.level(), unlocked, isEquipped, active, effectJson));
+                    passives.add(new PassiveLine(passiveId.toString(), definition.proficiency().toString(),
+                            definition.level(), unlocked, isEquipped, isEquipped && unlocked, effectJson));
                 });
 
+        List<ActiveSkillLine> activeSkills = new ArrayList<>();
+        ActiveSkillCatalog.all().entrySet().stream()
+                .sorted(Comparator.comparing((Map.Entry<ResourceLocation, ActiveSkillDefinition> entry) ->
+                                entry.getValue().proficiency())
+                        .thenComparingInt(entry -> entry.getValue().level())
+                        .thenComparing(Map.Entry::getKey))
+                .forEach(entry -> {
+                    ResourceLocation skillId = entry.getKey();
+                    ActiveSkillDefinition definition = entry.getValue();
+                    activeSkills.add(new ActiveSkillLine(skillId.toString(),
+                            definition.proficiency().toString(), definition.level(),
+                            definition.cooldownTicks(), ActiveSkillSelection.isUnlocked(player, definition),
+                            equippedActives.contains(skillId)));
+                });
+
+        List<PresetLine> presets = new ArrayList<>();
+        for (int slot = 0; slot < SkillPresets.SLOT_COUNT; slot++) {
+            boolean saved = progress != null && progress.getPreset(player.getUUID(), slot) != null;
+            presets.add(new PresetLine(slot, saved));
+        }
+
         return new SnapshotMessage(List.copyOf(lines), List.copyOf(masteries), List.copyOf(passives),
-                equipped.size(), PassiveSelection.slotLimit());
+                List.copyOf(activeSkills), List.copyOf(presets),
+                equippedPassives.size(), PassiveSelection.slotLimit(),
+                equippedActives.size(), ActiveSkillSelection.slotLimit());
     }
 }

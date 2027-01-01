@@ -8,10 +8,10 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
 /**
- * 被动装配校验与切换（design D4.2 / D4.3、D5.2，roadmap P0-T06 / P0-T07）。
+ * 被动装配校验与切换（design D4.3 / D5.2，roadmap P0-T06 / P0-T07）。
  *
  * <p>规则：熟练度达标解锁；被动栏位上限占位 2（上限占位 4 待局外成长接入）；
- * 同一熟练度等级全局最多生效 1 个（跨流派互斥）。
+ * 同一熟练度等级全局最多生效 1 个（跨进度条互斥）。
  * 进入本模组地牢后的配置锁定待 P0-T08 地牢维度落地时接入。
  */
 public final class PassiveSelection {
@@ -36,10 +36,26 @@ public final class PassiveSelection {
 
     public static boolean isActive(ServerPlayer player, ResourceLocation passiveId) {
         PassiveDefinition definition = PassiveCatalog.get(passiveId);
-        if (definition == null || !isEquipped(player, passiveId)) {
-            return false;
+        return definition != null && isEquipped(player, passiveId) && PassiveEffects.isUnlocked(player, definition);
+    }
+
+    /** 清理已失效（配置被删除或不再解锁）的已装配被动。 */
+    public static void pruneInvalid(ServerPlayer player) {
+        MinecraftServer server = player.getServer();
+        if (server == null) {
+            return;
         }
-        return PassiveEffects.isUnlocked(player, definition) && PassiveEffects.conditionMet(player, definition);
+        PlayerProgressData data = PlayerProgressData.get(server);
+        List<ResourceLocation> current = data.getEquippedPassives(player.getUUID());
+        List<ResourceLocation> valid = current.stream()
+                .filter(id -> {
+                    PassiveDefinition definition = PassiveCatalog.get(id);
+                    return definition != null && PassiveEffects.isUnlocked(player, definition);
+                })
+                .toList();
+        if (!valid.equals(current)) {
+            data.setEquippedPassives(player.getUUID(), valid);
+        }
     }
 
     /** 切换被动装配状态；返回是否发生了变更。 */
