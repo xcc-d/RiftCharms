@@ -139,7 +139,31 @@
 
 ### D9.3 阈值效果表：`data/riftcharms/tag_thresholds/<tag>.json`
 - 定义该标签 2/4/6 档效果，用枚举 + 参数描述（`attribute` / `condition` / `rule`），不写 Java 类名，便于数据包覆盖
-- 字段 schema：**待人工确认**
+- 字段 schema（已确认）：
+
+```json
+{
+  "thresholds": {
+    "2": [
+      { "type": "attribute", "attribute": "minecraft:generic.attack_damage", "amount": 0.05, "operation": "multiply_base" }
+    ],
+    "4": [
+      { "type": "condition", "trigger": "on_damaged", "duration_ticks": 60,
+        "attribute": "minecraft:generic.attack_speed", "amount": 0.15, "operation": "multiply_base" }
+    ],
+    "6": [
+      { "type": "rule", "rule": "disable_shield" }
+    ]
+  }
+}
+```
+
+- 档位键为正整数字符串（当前使用 `"2"` / `"4"` / `"6"`），每个档位是效果数组
+- `operation` 枚举：`addition` / `multiply_base` / `multiply_total`
+- `attribute`：常驻属性修饰（2 件档）
+- `condition`：条件触发属性修饰（4 件档）；`trigger` 当前为 `on_damaged`，持续 `duration_ticks`
+- `rule`：规则改变（6 件档）；`rule` 当前为 `disable_shield`（可省 `amount`）或 `damage_taken_multiplier`（`amount` 为受伤倍率）
+- 当前 `tag_berserker.json` 与 `tag_glass_cannon.json` 数值均为占位，待后续调整
 
 ### D9.4 文本 key 约定
 - `item.riftcharms.charm_<name>`、`tag.riftcharms.tag_<name>`、`affix.riftcharms.affix_<name>` 等，key 与 ID 一致
@@ -161,13 +185,14 @@
 
 | 参数 | 位置 | 状态 |
 |---|---|---|
-| 各标签 2/4/6 档具体效果与数值 | D3.3 | 示例值，待定 |
+| 各标签 2/4/6 档具体效果与数值 | D3.3 | 已配置占位值，待调整 |
 | 熟练度等级曲线、每级阈值、行为权重 | D4.1 | 待定 |
 | 分支解锁等级与分支内容（二/三选一） | D4.2 | 待定 |
 | 各流派专属主动技能列表与效果 | D5 | 待定 |
 | 掉落权重、词缀列表与加成 | D7.1 | 待定 |
 | 联机/单人适配范围 | D6 | 待定 |
-| D9.2 / D9.3 字段 schema | D9 | 待人工确认 |
+| D9.2 字段 schema | D9.2 | 待人工确认 |
+| D9.3 字段 schema | D9.3 | 已确认 |
 
 ## D12 参考模组与工具
 
