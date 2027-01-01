@@ -42,7 +42,7 @@ import net.minecraftforge.network.simple.SimpleChannel;
  */
 public final class CharacterInfoNetwork {
 
-    private static final String PROTOCOL_VERSION = "3";
+    private static final String PROTOCOL_VERSION = "4";
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(RiftCharms.MODID, "character_info"),
             () -> PROTOCOL_VERSION, PROTOCOL_VERSION::equals, PROTOCOL_VERSION::equals);
@@ -56,8 +56,8 @@ public final class CharacterInfoNetwork {
     public record TagLine(String tagId, int count, List<TierLine> tiers) {
     }
 
-    public record MasteryLine(String trackId, double points, int level, int maxLevel,
-                              double nextThreshold, double levelFloor) {
+    public record MasteryLine(String trackId, int points, int level, int maxLevel,
+                              int nextThreshold, int levelFloor) {
     }
 
     public record PassiveLine(String id, String proficiency, int level, boolean unlocked, boolean equipped,
@@ -68,7 +68,7 @@ public final class CharacterInfoNetwork {
                                   boolean unlocked, boolean equipped) {
     }
 
-    public record PresetLine(int slot, boolean saved) {
+    public record PresetLine(int id, String name, List<String> passives, List<String> actives) {
     }
 
     public record Snapshot(List<TagLine> tags, List<MasteryLine> masteries, List<PassiveLine> passives,
@@ -130,29 +130,72 @@ public final class CharacterInfoNetwork {
         }
     }
 
-    public record PresetActionMessage(int slot, boolean save) {
+    public record PresetSaveMessage(String name) {
 
         public void encode(FriendlyByteBuf buffer) {
-            buffer.writeVarInt(slot);
-            buffer.writeBoolean(save);
+            buffer.writeUtf(name, SkillPresets.MAX_NAME_LENGTH * 4);
         }
 
-        public static PresetActionMessage decode(FriendlyByteBuf buffer) {
-            return new PresetActionMessage(buffer.readVarInt(), buffer.readBoolean());
+        public static PresetSaveMessage decode(FriendlyByteBuf buffer) {
+            return new PresetSaveMessage(buffer.readUtf(SkillPresets.MAX_NAME_LENGTH * 4));
         }
 
-        public static void handle(PresetActionMessage message, Supplier<NetworkEvent.Context> contextSupplier) {
+        public static void handle(PresetSaveMessage message, Supplier<NetworkEvent.Context> contextSupplier) {
             NetworkEvent.Context context = contextSupplier.get();
             context.enqueueWork(() -> {
                 ServerPlayer player = context.getSender();
                 if (player == null) {
                     return;
                 }
-                if (message.save()) {
-                    SkillPresets.save(player, message.slot());
-                } else {
-                    SkillPresets.load(player, message.slot());
+                SkillPresets.save(player, message.name());
+                CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), buildSnapshot(player));
+            });
+            context.setPacketHandled(true);
+        }
+    }
+
+    public record PresetLoadMessage(int presetId) {
+
+        public void encode(FriendlyByteBuf buffer) {
+            buffer.writeVarInt(presetId);
+        }
+
+        public static PresetLoadMessage decode(FriendlyByteBuf buffer) {
+            return new PresetLoadMessage(buffer.readVarInt());
+        }
+
+        public static void handle(PresetLoadMessage message, Supplier<NetworkEvent.Context> contextSupplier) {
+            NetworkEvent.Context context = contextSupplier.get();
+            context.enqueueWork(() -> {
+                ServerPlayer player = context.getSender();
+                if (player == null) {
+                    return;
                 }
+                SkillPresets.load(player, message.presetId());
+                CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), buildSnapshot(player));
+            });
+            context.setPacketHandled(true);
+        }
+    }
+
+    public record PresetDeleteMessage(int presetId) {
+
+        public void encode(FriendlyByteBuf buffer) {
+            buffer.writeVarInt(presetId);
+        }
+
+        public static PresetDeleteMessage decode(FriendlyByteBuf buffer) {
+            return new PresetDeleteMessage(buffer.readVarInt());
+        }
+
+        public static void handle(PresetDeleteMessage message, Supplier<NetworkEvent.Context> contextSupplier) {
+            NetworkEvent.Context context = contextSupplier.get();
+            context.enqueueWork(() -> {
+                ServerPlayer player = context.getSender();
+                if (player == null) {
+                    return;
+                }
+                SkillPresets.delete(player, message.presetId());
                 CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), buildSnapshot(player));
             });
             context.setPacketHandled(true);
@@ -182,11 +225,11 @@ public final class CharacterInfoNetwork {
             buffer.writeVarInt(masteries.size());
             for (MasteryLine mastery : masteries) {
                 buffer.writeUtf(mastery.trackId());
-                buffer.writeDouble(mastery.points());
+                buffer.writeVarInt(mastery.points());
                 buffer.writeVarInt(mastery.level());
                 buffer.writeVarInt(mastery.maxLevel());
-                buffer.writeDouble(mastery.nextThreshold());
-                buffer.writeDouble(mastery.levelFloor());
+                buffer.writeInt(mastery.nextThreshold());
+                buffer.writeInt(mastery.levelFloor());
             }
             buffer.writeVarInt(passives.size());
             for (PassiveLine passive : passives) {
@@ -212,8 +255,16 @@ public final class CharacterInfoNetwork {
             }
             buffer.writeVarInt(presets.size());
             for (PresetLine preset : presets) {
-                buffer.writeVarInt(preset.slot());
-                buffer.writeBoolean(preset.saved());
+                buffer.writeVarInt(preset.id());
+                buffer.writeUtf(preset.name(), SkillPresets.MAX_NAME_LENGTH * 4);
+                buffer.writeVarInt(preset.passives().size());
+                for (String passive : preset.passives()) {
+                    buffer.writeUtf(passive);
+                }
+                buffer.writeVarInt(preset.actives().size());
+                for (String active : preset.actives()) {
+                    buffer.writeUtf(active);
+                }
             }
             buffer.writeVarInt(passiveSlotsUsed);
             buffer.writeVarInt(passiveSlotsLimit);
@@ -244,8 +295,8 @@ public final class CharacterInfoNetwork {
             int masteryCount = buffer.readVarInt();
             List<MasteryLine> masteries = new ArrayList<>(masteryCount);
             for (int i = 0; i < masteryCount; i++) {
-                masteries.add(new MasteryLine(buffer.readUtf(), buffer.readDouble(), buffer.readVarInt(),
-                        buffer.readVarInt(), buffer.readDouble(), buffer.readDouble()));
+                masteries.add(new MasteryLine(buffer.readUtf(), buffer.readVarInt(), buffer.readVarInt(),
+                        buffer.readVarInt(), buffer.readInt(), buffer.readInt()));
             }
             int passiveCount = buffer.readVarInt();
             List<PassiveLine> passives = new ArrayList<>(passiveCount);
@@ -273,7 +324,19 @@ public final class CharacterInfoNetwork {
             int presetCount = buffer.readVarInt();
             List<PresetLine> presets = new ArrayList<>(presetCount);
             for (int i = 0; i < presetCount; i++) {
-                presets.add(new PresetLine(buffer.readVarInt(), buffer.readBoolean()));
+                int id = buffer.readVarInt();
+                String name = buffer.readUtf(SkillPresets.MAX_NAME_LENGTH * 4);
+                int presetPassiveCount = buffer.readVarInt();
+                List<String> passiveIds = new ArrayList<>(presetPassiveCount);
+                for (int j = 0; j < presetPassiveCount; j++) {
+                    passiveIds.add(buffer.readUtf());
+                }
+                int presetActiveCount = buffer.readVarInt();
+                List<String> activeIds = new ArrayList<>(presetActiveCount);
+                for (int j = 0; j < presetActiveCount; j++) {
+                    activeIds.add(buffer.readUtf());
+                }
+                presets.add(new PresetLine(id, name, List.copyOf(passiveIds), List.copyOf(activeIds)));
             }
             int passiveUsed = buffer.readVarInt();
             int passiveLimit = buffer.readVarInt();
@@ -305,8 +368,14 @@ public final class CharacterInfoNetwork {
         CHANNEL.registerMessage(2, SkillActionMessage.class, SkillActionMessage::encode,
                 SkillActionMessage::decode, SkillActionMessage::handle,
                 Optional.of(NetworkDirection.PLAY_TO_SERVER));
-        CHANNEL.registerMessage(3, PresetActionMessage.class, PresetActionMessage::encode,
-                PresetActionMessage::decode, PresetActionMessage::handle,
+        CHANNEL.registerMessage(3, PresetSaveMessage.class, PresetSaveMessage::encode,
+                PresetSaveMessage::decode, PresetSaveMessage::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(4, PresetLoadMessage.class, PresetLoadMessage::encode,
+                PresetLoadMessage::decode, PresetLoadMessage::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(5, PresetDeleteMessage.class, PresetDeleteMessage::encode,
+                PresetDeleteMessage::decode, PresetDeleteMessage::handle,
                 Optional.of(NetworkDirection.PLAY_TO_SERVER));
     }
 
@@ -323,12 +392,16 @@ public final class CharacterInfoNetwork {
         CHANNEL.sendToServer(new SkillActionMessage("active", activeId.toString()));
     }
 
-    public static void savePreset(int slot) {
-        CHANNEL.sendToServer(new PresetActionMessage(slot, true));
+    public static void savePreset(String name) {
+        CHANNEL.sendToServer(new PresetSaveMessage(name));
     }
 
-    public static void loadPreset(int slot) {
-        CHANNEL.sendToServer(new PresetActionMessage(slot, false));
+    public static void loadPreset(int presetId) {
+        CHANNEL.sendToServer(new PresetLoadMessage(presetId));
+    }
+
+    public static void deletePreset(int presetId) {
+        CHANNEL.sendToServer(new PresetDeleteMessage(presetId));
     }
 
     private static SnapshotMessage buildSnapshot(ServerPlayer player) {
@@ -361,7 +434,7 @@ public final class CharacterInfoNetwork {
                 .forEach(entry -> {
                     ResourceLocation trackId = entry.getKey();
                     ProficiencyTable table = entry.getValue();
-                    double points = ProficiencyManager.getPoints(player, trackId);
+                    int points = ProficiencyManager.getPoints(player, trackId);
                     int level = table.levelForPoints(points);
                     masteries.add(new MasteryLine(trackId.toString(), points, level, table.maxLevel(),
                             table.nextThreshold(level), table.levelFloor(level)));
@@ -410,9 +483,14 @@ public final class CharacterInfoNetwork {
                 });
 
         List<PresetLine> presets = new ArrayList<>();
-        for (int slot = 0; slot < SkillPresets.SLOT_COUNT; slot++) {
-            boolean saved = progress != null && progress.getPreset(player.getUUID(), slot) != null;
-            presets.add(new PresetLine(slot, saved));
+        if (progress != null) {
+            for (PlayerProgressData.SkillPreset preset : progress.getPresets(player.getUUID())) {
+                presets.add(new PresetLine(
+                        preset.id(),
+                        preset.name(),
+                        preset.loadout().passives().stream().map(ResourceLocation::toString).toList(),
+                        preset.loadout().actives().stream().map(ResourceLocation::toString).toList()));
+            }
         }
 
         return new SnapshotMessage(List.copyOf(lines), List.copyOf(masteries), List.copyOf(passives),

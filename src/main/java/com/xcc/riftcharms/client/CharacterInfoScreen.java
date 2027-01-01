@@ -5,23 +5,31 @@ import com.xcc.riftcharms.tag.CharacterInfoNetwork.ActiveSkillLine;
 import com.xcc.riftcharms.tag.CharacterInfoNetwork.MasteryLine;
 import com.xcc.riftcharms.tag.CharacterInfoNetwork.PassiveLine;
 import com.xcc.riftcharms.tag.CharacterInfoNetwork.PresetLine;
+import com.xcc.riftcharms.tag.CharacterInfoNetwork.Snapshot;
 import com.xcc.riftcharms.tag.CharacterInfoNetwork.TagLine;
 import com.xcc.riftcharms.tag.CharacterInfoNetwork.TierLine;
 import java.math.BigDecimal;
 import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
+import java.util.Map;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
+import org.lwjgl.glfw.GLFW;
 
 /**
  * 角色信息面板：顶部页签切换羁绊 / 熟练度 / 技能（roadmap P0-T12 / P0-T06 / P0-T07）。
  *
- * <p>熟练度页只展示各行为进度条的等级与进度；技能页左侧 2/3 为技能列表与解锁状态，
- * 右侧 1/3 为被动/主动技能栏与预设，支持点击或拖拽装配，点击右侧已装配技能卸下。
+ * <p>熟练度页只展示各行为进度条的等级与整数经验进度；技能页左侧 2/3 按熟练度类型分组
+ * 展示被动/主动技能（组内按等级从上到下排序），右侧 1/3 为被动/主动技能栏与命名预设
+ * （保存按钮 + 预设列表对话框：搜索、删除、点击读取）。
  */
 public class CharacterInfoScreen extends Screen {
 
@@ -37,6 +45,31 @@ public class CharacterInfoScreen extends Screen {
         }
     }
 
+    private enum Modal {
+        NONE,
+        SAVE_PRESET,
+        PRESET_LIST
+    }
+
+    private enum InputField {
+        NONE,
+        SAVE_NAME,
+        PRESET_SEARCH
+    }
+
+    private enum RightButton {
+        OPEN_SAVE,
+        OPEN_PRESETS
+    }
+
+    private enum ModalAction {
+        FOCUS_SAVE_NAME,
+        SAVE_CONFIRM,
+        SAVE_CANCEL,
+        FOCUS_SEARCH,
+        CLOSE_PRESETS
+    }
+
     private record SkillHit(int x1, int y1, int x2, int y2, boolean passive, String id,
                             boolean unlocked, boolean equipped) {
     }
@@ -44,7 +77,17 @@ public class CharacterInfoScreen extends Screen {
     private record SlotHit(int x1, int y1, int x2, int y2, boolean passive, String id) {
     }
 
-    private record PresetHit(int x1, int y1, int x2, int y2, int slot, boolean save) {
+    private record RightButtonHit(int x1, int y1, int x2, int y2, RightButton button) {
+    }
+
+    private record ModalButtonHit(int x1, int y1, int x2, int y2, ModalAction action) {
+    }
+
+    private record PresetHit(int x1, int y1, int x2, int y2, int presetId, boolean delete) {
+    }
+
+    private record SkillGroup(String trackId, Component trackName, int level, int maxLevel,
+                              List<PassiveLine> passives, List<ActiveSkillLine> actives) {
     }
 
     private static final int DEFAULT_WIDTH = 480;
@@ -55,9 +98,20 @@ public class CharacterInfoScreen extends Screen {
     private static final int COLOR_TEXT = 0xFFE0E0E0;
     private static final int COLOR_MUTED = 0xFF9A9A9A;
     private static final int COLOR_REACHED = 0xFF7CFF7C;
+    private static final int COLOR_PASSIVE = 0xFF8CE8FF;
+    private static final int COLOR_ACTIVE = 0xFFFFB86B;
     private static final int COLOR_WARN = 0xFFFFD37A;
+    private static final int COLOR_DELETE = 0xFFFF7C7C;
     private static final int COLOR_ROW_HOVER = 0x40FFFFFF;
     private static final int COLOR_BAR_BG = 0xFF333333;
+    private static final int COLOR_INPUT_BG = 0xFF1E1E1E;
+    private static final int COLOR_INPUT_BORDER = 0xFFB0B0B0;
+    private static final int COLOR_MODAL_BG = 0xF0101010;
+    private static final int SKILL_ROW_HEIGHT = 22;
+    private static final int GROUP_HEADER_HEIGHT = 15;
+    private static final int GROUP_EMPTY_HEIGHT = 16;
+    private static final int PRESET_ROW_HEIGHT = 30;
+    private static final int MAX_INPUT_LENGTH = 32;
 
     private Tab activeTab = Tab.BONDS;
     private int panelLeft;
@@ -73,10 +127,30 @@ public class CharacterInfoScreen extends Screen {
     private int skillsPanelBottom;
     private final List<SkillHit> skillHits = new ArrayList<>();
     private final List<SlotHit> slotHits = new ArrayList<>();
+    private final List<RightButtonHit> rightButtonHits = new ArrayList<>();
+    private final List<ModalButtonHit> modalButtonHits = new ArrayList<>();
     private final List<PresetHit> presetHits = new ArrayList<>();
     private SkillHit draggingSkill;
     private double dragStartX;
     private double dragStartY;
+
+    private int skillListLeft;
+    private int skillListRight;
+    private int skillListTop;
+    private int skillListBottom;
+    private int skillScroll;
+    private int skillMaxScroll;
+
+    private Modal modal = Modal.NONE;
+    private InputField activeInput = InputField.NONE;
+    private String saveNameInput = "";
+    private String searchInput = "";
+    private int presetScroll;
+    private int presetMaxScroll;
+    private int modalListX;
+    private int modalListY;
+    private int modalListRight;
+    private int modalListBottom;
 
     public CharacterInfoScreen() {
         super(Component.translatable("screen.riftcharms.character_info.title"));
@@ -109,9 +183,30 @@ public class CharacterInfoScreen extends Screen {
 
     @Override
     public boolean keyPressed(int keyCode, int scanCode, int modifiers) {
+        if (modal != Modal.NONE) {
+            if (keyCode == GLFW.GLFW_KEY_ESCAPE) {
+                closeModal();
+                return true;
+            }
+            if (modal == Modal.SAVE_PRESET
+                    && (keyCode == GLFW.GLFW_KEY_ENTER || keyCode == GLFW.GLFW_KEY_KP_ENTER)) {
+                submitSavePreset();
+                return true;
+            }
+            if (keyCode == GLFW.GLFW_KEY_BACKSPACE) {
+                backspaceActiveInput();
+                return true;
+            }
+            if (keyCode == GLFW.GLFW_KEY_V && (modifiers & GLFW.GLFW_MOD_CONTROL) != 0
+                    && this.minecraft != null) {
+                appendToActiveInput(this.minecraft.keyboardHandler.getClipboard());
+                return true;
+            }
+            return true;
+        }
         int panelKey = CharacterInfoClient.OPEN_PANEL.getKey().getValue();
         int inventoryKey = this.minecraft == null
-                ? org.lwjgl.glfw.GLFW.GLFW_KEY_E
+                ? GLFW.GLFW_KEY_E
                 : this.minecraft.options.keyInventory.getKey().getValue();
         if (keyCode == panelKey || keyCode == inventoryKey) {
             this.onClose();
@@ -121,19 +216,34 @@ public class CharacterInfoScreen extends Screen {
     }
 
     @Override
+    public boolean charTyped(char codePoint, int modifiers) {
+        if (modal != Modal.NONE) {
+            if (activeInput != InputField.NONE && !Character.isISOControl(codePoint)) {
+                appendToActiveInput(new String(Character.toChars(codePoint)));
+            }
+            return true;
+        }
+        return super.charTyped(codePoint, modifiers);
+    }
+
+    @Override
     public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (modal != Modal.NONE) {
+            handleModalClick(mouseX, mouseY);
+            return true;
+        }
         if (super.mouseClicked(mouseX, mouseY, button)) {
             return true;
         }
         if (button != 0 || activeTab != Tab.SKILLS) {
             return false;
         }
-        for (PresetHit hit : presetHits) {
+        for (RightButtonHit hit : rightButtonHits) {
             if (inside(mouseX, mouseY, hit.x1(), hit.y1(), hit.x2(), hit.y2())) {
-                if (hit.save()) {
-                    CharacterInfoNetwork.savePreset(hit.slot());
+                if (hit.button() == RightButton.OPEN_SAVE) {
+                    openSaveModal();
                 } else {
-                    CharacterInfoNetwork.loadPreset(hit.slot());
+                    openPresetListModal();
                 }
                 return true;
             }
@@ -154,7 +264,9 @@ public class CharacterInfoScreen extends Screen {
             }
         }
         for (SkillHit hit : skillHits) {
-            if (inside(mouseX, mouseY, hit.x1(), hit.y1(), hit.x2(), hit.y2())) {
+            if (inside(mouseX, mouseY, hit.x1(), hit.y1(), hit.x2(), hit.y2())
+                    && inside(mouseX, mouseY, skillListLeft, skillListTop,
+                            skillListRight, skillListBottom)) {
                 draggingSkill = hit;
                 dragStartX = mouseX;
                 dragStartY = mouseY;
@@ -196,6 +308,25 @@ public class CharacterInfoScreen extends Screen {
     }
 
     @Override
+    public boolean mouseScrolled(double mouseX, double mouseY, double delta) {
+        if (modal == Modal.PRESET_LIST) {
+            if (inside(mouseX, mouseY, modalListX, modalListY, modalListRight, modalListBottom)) {
+                presetScroll = clamp(presetScroll - (int) Math.round(delta * 24), 0, presetMaxScroll);
+            }
+            return true;
+        }
+        if (modal == Modal.SAVE_PRESET) {
+            return true;
+        }
+        if (activeTab == Tab.SKILLS && inside(mouseX, mouseY, skillListLeft, skillListTop,
+                skillListRight, skillListBottom)) {
+            skillScroll = clamp(skillScroll - (int) Math.round(delta * 24), 0, skillMaxScroll);
+            return true;
+        }
+        return super.mouseScrolled(mouseX, mouseY, delta);
+    }
+
+    @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         graphics.fill(0, 0, this.width, this.height, 0x80000000);
         graphics.fill(panelLeft, panelTop, panelLeft + panelWidth, panelTop + panelHeight, COLOR_PANEL);
@@ -221,10 +352,13 @@ public class CharacterInfoScreen extends Screen {
             case SKILLS -> renderSkills(graphics, contentLeft, contentTop, contentRight, contentBottom,
                     mouseX, mouseY);
         }
+        if (modal != Modal.NONE) {
+            renderModal(graphics, mouseX, mouseY);
+        }
     }
 
     private void renderMastery(GuiGraphics graphics, int left, int top, int right, int bottom) {
-        CharacterInfoNetwork.Snapshot snapshot = CharacterInfoClientState.snapshot();
+        Snapshot snapshot = CharacterInfoClientState.snapshot();
         if (snapshot == null) {
             graphics.drawCenteredString(this.font, Component.translatable("screen.riftcharms.loading"),
                     this.width / 2, top + 8, COLOR_MUTED);
@@ -248,9 +382,9 @@ public class CharacterInfoScreen extends Screen {
             MutableComponent line = Component.literal("")
                     .append(trackName)
                     .append(Component.literal("  Lv." + mastery.level() + "/" + mastery.maxLevel()))
-                    .append(Component.literal("  " + plainNumber(mastery.points())));
+                    .append(Component.literal("  " + mastery.points()));
             if (mastery.nextThreshold() >= 0) {
-                line.append(Component.literal("/" + plainNumber(mastery.nextThreshold())));
+                line.append(Component.literal("/" + mastery.nextThreshold()));
             } else {
                 line.append(Component.translatable("screen.riftcharms.mastery.max_level"));
             }
@@ -265,9 +399,10 @@ public class CharacterInfoScreen extends Screen {
             if (mastery.nextThreshold() < 0) {
                 fraction = 1.0;
             } else {
-                double span = mastery.nextThreshold() - mastery.levelFloor();
-                fraction = span <= 0.0 ? 1.0
-                        : (mastery.points() - mastery.levelFloor()) / span;
+                int span = mastery.nextThreshold() - mastery.levelFloor();
+                fraction = span <= 0
+                        ? 1.0
+                        : (double) (mastery.points() - mastery.levelFloor()) / span;
                 fraction = Math.max(0.0, Math.min(1.0, fraction));
             }
             int fillWidth = (int) Math.round(barWidth * fraction);
@@ -282,8 +417,8 @@ public class CharacterInfoScreen extends Screen {
                               int mouseX, int mouseY) {
         skillHits.clear();
         slotHits.clear();
-        presetHits.clear();
-        CharacterInfoNetwork.Snapshot snapshot = CharacterInfoClientState.snapshot();
+        rightButtonHits.clear();
+        Snapshot snapshot = CharacterInfoClientState.snapshot();
         if (snapshot == null) {
             graphics.drawCenteredString(this.font, Component.translatable("screen.riftcharms.loading"),
                     this.width / 2, top + 8, COLOR_MUTED);
@@ -298,61 +433,70 @@ public class CharacterInfoScreen extends Screen {
         skillsPanelRight = right;
         skillsPanelBottom = bottom;
 
-        int y = top;
         graphics.drawString(this.font, Component.translatable("screen.riftcharms.skills.header"),
-                left, y, COLOR_MUTED);
-        y += this.font.lineHeight + 3;
+                left, top, COLOR_MUTED);
+        int hintY = bottom - this.font.lineHeight;
+        int listTop = top + this.font.lineHeight + 4;
+        int listBottom = hintY - 2;
+        if (listBottom <= listTop) {
+            listBottom = bottom;
+        }
+        skillListLeft = left;
+        skillListRight = listRight;
+        skillListTop = listTop;
+        skillListBottom = listBottom;
 
-        int rowHeight = 22;
-        for (PassiveLine passive : snapshot.passives()) {
-            if (y + rowHeight > bottom) {
-                break;
-            }
-            ResourceLocation id = ResourceLocation.tryParse(passive.id());
-            Component name = id == null
-                    ? Component.literal(passive.id())
-                    : Component.translatable("skill." + id.getNamespace() + "." + id.getPath());
-            Component status = Component.translatable(skillStatusKey(passive.unlocked(), passive.equipped()));
-            List<Component> effects = decodeEffects(passive.effectJson());
-            MutableComponent detail = Component.literal("");
-            for (int i = 0; i < effects.size(); i++) {
-                if (i > 0) {
-                    detail.append(Component.literal(" / "));
+        List<SkillGroup> groups = buildSkillGroups(snapshot);
+        int totalHeight = skillContentHeight(groups);
+        skillMaxScroll = Math.max(0, totalHeight - (listBottom - listTop));
+        skillScroll = clamp(skillScroll, 0, skillMaxScroll);
+
+        int y = listTop - skillScroll;
+        graphics.enableScissor(left, listTop, listRight, listBottom);
+        for (SkillGroup group : groups) {
+            if (y + GROUP_HEADER_HEIGHT > listTop && y < listBottom) {
+                MutableComponent header = Component.literal("")
+                        .append(group.trackName());
+                if (group.maxLevel() > 0) {
+                    header.append(Component.literal("  Lv." + group.level() + "/" + group.maxLevel()));
                 }
-                detail.append(effects.get(i));
+                graphics.fill(left, y, listRight, y + GROUP_HEADER_HEIGHT, 0x30FFFFFF);
+                graphics.drawString(this.font, header, left + 2, y + 3, COLOR_WARN);
             }
-            drawSkillRow(graphics, left, listRight, y, rowHeight, name, true, passive.level(),
-                    passive.unlocked(), passive.equipped(), status, detail,
-                    skillStatusColor(passive.unlocked(), passive.equipped()), mouseX, mouseY);
-            skillHits.add(new SkillHit(left, y, listRight, y + rowHeight, true, passive.id(),
-                    passive.unlocked(), passive.equipped()));
-            y += rowHeight;
-        }
-        for (ActiveSkillLine active : snapshot.activeSkills()) {
-            if (y + rowHeight > bottom) {
-                break;
+            y += GROUP_HEADER_HEIGHT;
+
+            if (group.passives().isEmpty() && group.actives().isEmpty()) {
+                if (y + GROUP_EMPTY_HEIGHT > listTop && y < listBottom) {
+                    graphics.drawString(this.font, Component.translatable("screen.riftcharms.skills.group.empty"),
+                            left + 10, y + 2, COLOR_MUTED);
+                }
+                y += GROUP_EMPTY_HEIGHT;
+                continue;
             }
-            ResourceLocation id = ResourceLocation.tryParse(active.id());
-            Component name = id == null
-                    ? Component.literal(active.id())
-                    : Component.translatable("skill." + id.getNamespace() + "." + id.getPath());
-            Component status = Component.translatable(skillStatusKey(active.unlocked(), active.equipped()));
-            MutableComponent detail = Component.literal("")
-                    .append(Component.translatable("screen.riftcharms.skill.cooldown",
-                            plainNumber(active.cooldownTicks() / 20.0)))
-                    .append(Component.literal(" · "))
-                    .append(Component.translatable("skill." + id.getNamespace() + "." + id.getPath() + ".desc"));
-            drawSkillRow(graphics, left, listRight, y, rowHeight, name, false, active.level(),
-                    active.unlocked(), active.equipped(), status, detail,
-                    skillStatusColor(active.unlocked(), active.equipped()), mouseX, mouseY);
-            skillHits.add(new SkillHit(left, y, listRight, y + rowHeight, false, active.id(),
-                    active.unlocked(), active.equipped()));
-            y += rowHeight;
+            for (PassiveLine passive : group.passives()) {
+                if (y + SKILL_ROW_HEIGHT > listTop && y < listBottom) {
+                    drawPassiveRow(graphics, left, listRight, y, passive, snapshot, mouseX, mouseY);
+                    skillHits.add(new SkillHit(left, y, listRight, y + SKILL_ROW_HEIGHT, true, passive.id(),
+                            passive.unlocked(), passive.equipped()));
+                }
+                y += SKILL_ROW_HEIGHT;
+            }
+            for (ActiveSkillLine active : group.actives()) {
+                if (y + SKILL_ROW_HEIGHT > listTop && y < listBottom) {
+                    drawActiveRow(graphics, left, listRight, y, active, snapshot, mouseX, mouseY);
+                    skillHits.add(new SkillHit(left, y, listRight, y + SKILL_ROW_HEIGHT, false, active.id(),
+                            active.unlocked(), active.equipped()));
+                }
+                y += SKILL_ROW_HEIGHT;
+            }
         }
-        if (y + this.font.lineHeight <= bottom) {
-            graphics.drawString(this.font, Component.translatable("screen.riftcharms.skills.hint"),
-                    left, y + 2, COLOR_MUTED);
+        graphics.disableScissor();
+        if (skillMaxScroll > 0) {
+            drawScrollbar(graphics, listRight - 3, listTop, listBottom, skillScroll, skillMaxScroll,
+                    listBottom - listTop);
         }
+        String hint = Component.translatable("screen.riftcharms.skills.hint").getString();
+        graphics.drawString(this.font, this.font.plainSubstrByWidth(hint, leftWidth), left, hintY, COLOR_MUTED);
 
         // 右侧技能栏
         boolean dragOver = draggingSkill != null
@@ -399,60 +543,127 @@ public class CharacterInfoScreen extends Screen {
                 equippedActiveIds, snapshot.activeSlotsLimit(), false, mouseX, mouseY);
 
         py += 3;
-        if (py + this.font.lineHeight <= bottom) {
+        if (py + this.font.lineHeight + 3 + 14 <= bottom) {
             graphics.drawString(this.font, Component.translatable("screen.riftcharms.skills.presets"),
                     panelContentLeft, py, COLOR_TITLE);
-            py += this.font.lineHeight + 2;
-        }
-        for (PresetLine preset : snapshot.presets()) {
-            if (py + 15 > bottom) {
-                break;
-            }
-            graphics.drawString(this.font, Component.translatable("screen.riftcharms.skills.preset.label",
-                    preset.slot() + 1), panelContentLeft, py + 2, COLOR_TEXT);
-            int buttonWidth = 20;
-            int buttonHeight = 12;
-            int loadX = panelContentRight - buttonWidth;
-            int saveX = loadX - buttonWidth - 2;
-            int buttonY = py + 1;
-            drawPresetButton(graphics, saveX, buttonY, buttonWidth, buttonHeight,
-                    Component.translatable("screen.riftcharms.skills.preset.save"), preset.saved(), mouseX, mouseY);
-            presetHits.add(new PresetHit(saveX, buttonY, saveX + buttonWidth, buttonY + buttonHeight,
-                    preset.slot(), true));
-            drawPresetButton(graphics, loadX, buttonY, buttonWidth, buttonHeight,
-                    Component.translatable("screen.riftcharms.skills.preset.load"), preset.saved(), mouseX, mouseY);
-            presetHits.add(new PresetHit(loadX, buttonY, loadX + buttonWidth, buttonY + buttonHeight,
-                    preset.slot(), false));
-            py += 15;
+            py += this.font.lineHeight + 3;
+            int innerWidth = panelContentRight - panelContentLeft;
+            int saveWidth = 42;
+            int listWidth = Math.max(40, innerWidth - saveWidth - 4);
+            drawSmallButton(graphics, panelContentLeft, py, saveWidth, 14,
+                    Component.translatable("screen.riftcharms.skills.preset.save_button"),
+                    true, mouseX, mouseY);
+            rightButtonHits.add(new RightButtonHit(panelContentLeft, py, panelContentLeft + saveWidth, py + 14,
+                    RightButton.OPEN_SAVE));
+            int listX = panelContentLeft + saveWidth + 4;
+            Component listLabel = Component.translatable("screen.riftcharms.skills.preset.list_button")
+                    .copy()
+                    .append(Component.literal(" (" + snapshot.presets().size() + ")"));
+            drawSmallButton(graphics, listX, py, listWidth, 14, listLabel, true, mouseX, mouseY);
+            rightButtonHits.add(new RightButtonHit(listX, py, listX + listWidth, py + 14,
+                    RightButton.OPEN_PRESETS));
         }
 
         if (draggingSkill != null) {
-            ResourceLocation id = ResourceLocation.tryParse(draggingSkill.id());
-            Component name = id == null
-                    ? Component.literal(draggingSkill.id())
-                    : Component.translatable("skill." + id.getNamespace() + "." + id.getPath());
+            Component name = skillName(draggingSkill.id());
             graphics.drawString(this.font, name, mouseX + 8, mouseY - 8, COLOR_WARN);
         }
     }
 
-    private void drawSkillRow(GuiGraphics graphics, int left, int right, int y, int rowHeight,
-                              Component name, boolean passive, int level, boolean unlocked,
-                              boolean equipped, Component status, Component detail,
-                              int statusColor, int mouseX, int mouseY) {
-        boolean hovered = inside(mouseX, mouseY, left, y, right, y + rowHeight);
-        if (hovered) {
-            graphics.fill(left, y, right, y + rowHeight, COLOR_ROW_HOVER);
+    private List<SkillGroup> buildSkillGroups(Snapshot snapshot) {
+        Map<String, MasteryLine> masteryByTrack = new HashMap<>();
+        for (MasteryLine mastery : snapshot.masteries()) {
+            masteryByTrack.put(mastery.trackId(), mastery);
         }
-        MutableComponent header = Component.literal("")
-                .append(name)
-                .append(Component.literal(" "))
-                .append(Component.translatable(passive
-                        ? "screen.riftcharms.skill.type_passive"
-                        : "screen.riftcharms.skill.type_active"))
-                .append(Component.literal("  Lv." + level));
-        graphics.drawString(this.font, header, left + 4, y + 2, unlocked ? COLOR_TEXT : COLOR_MUTED);
+        Map<String, List<PassiveLine>> passivesByTrack = new LinkedHashMap<>();
+        Map<String, List<ActiveSkillLine>> activesByTrack = new LinkedHashMap<>();
+        for (MasteryLine mastery : snapshot.masteries()) {
+            passivesByTrack.computeIfAbsent(mastery.trackId(), ignored -> new ArrayList<>());
+            activesByTrack.computeIfAbsent(mastery.trackId(), ignored -> new ArrayList<>());
+        }
+        for (PassiveLine passive : snapshot.passives()) {
+            passivesByTrack.computeIfAbsent(passive.proficiency(), ignored -> new ArrayList<>()).add(passive);
+            activesByTrack.computeIfAbsent(passive.proficiency(), ignored -> new ArrayList<>());
+        }
+        for (ActiveSkillLine active : snapshot.activeSkills()) {
+            activesByTrack.computeIfAbsent(active.proficiency(), ignored -> new ArrayList<>()).add(active);
+            passivesByTrack.computeIfAbsent(active.proficiency(), ignored -> new ArrayList<>());
+        }
+
+        List<SkillGroup> groups = new ArrayList<>();
+        for (Map.Entry<String, List<PassiveLine>> entry : passivesByTrack.entrySet()) {
+            String trackId = entry.getKey();
+            List<PassiveLine> passives = new ArrayList<>(entry.getValue());
+            passives.sort(Comparator.comparingInt(PassiveLine::level).thenComparing(PassiveLine::id));
+            List<ActiveSkillLine> actives = new ArrayList<>(
+                    activesByTrack.getOrDefault(trackId, List.of()));
+            actives.sort(Comparator.comparingInt(ActiveSkillLine::level).thenComparing(ActiveSkillLine::id));
+            MasteryLine mastery = masteryByTrack.get(trackId);
+            groups.add(new SkillGroup(trackId, trackName(trackId),
+                    mastery == null ? 0 : mastery.level(),
+                    mastery == null ? 0 : mastery.maxLevel(),
+                    List.copyOf(passives), List.copyOf(actives)));
+        }
+        return groups;
+    }
+
+    private int skillContentHeight(List<SkillGroup> groups) {
+        int height = 0;
+        for (SkillGroup group : groups) {
+            height += GROUP_HEADER_HEIGHT;
+            int count = group.passives().size() + group.actives().size();
+            height += count == 0 ? GROUP_EMPTY_HEIGHT : count * SKILL_ROW_HEIGHT;
+        }
+        return height;
+    }
+
+    private void drawPassiveRow(GuiGraphics graphics, int left, int right, int y, PassiveLine passive,
+                                Snapshot snapshot, int mouseX, int mouseY) {
+        Component name = skillName(passive.id());
+        Component status = Component.translatable(skillStatusKey(passive.unlocked(), passive.equipped()));
+        List<Component> effects = decodeEffects(passive.effectJson());
+        MutableComponent detail = Component.literal("");
+        for (int i = 0; i < effects.size(); i++) {
+            if (i > 0) {
+                detail.append(Component.literal(" / "));
+            }
+            detail.append(effects.get(i));
+        }
+        drawSkillRow(graphics, left, right, y, name, true, passive.level(), passive.unlocked(),
+                status, detail, skillStatusColor(passive.unlocked(), passive.equipped()), mouseX, mouseY);
+    }
+
+    private void drawActiveRow(GuiGraphics graphics, int left, int right, int y, ActiveSkillLine active,
+                               Snapshot snapshot, int mouseX, int mouseY) {
+        Component name = skillName(active.id());
+        Component status = Component.translatable(skillStatusKey(active.unlocked(), active.equipped()));
+        MutableComponent detail = Component.literal("")
+                .append(Component.translatable("screen.riftcharms.skill.cooldown",
+                        plainNumber(active.cooldownTicks() / 20.0)))
+                .append(Component.literal(" · "))
+                .append(Component.translatable("skill." + namespacePath(active.id()) + ".desc"));
+        drawSkillRow(graphics, left, right, y, name, false, active.level(), active.unlocked(),
+                status, detail, skillStatusColor(active.unlocked(), active.equipped()), mouseX, mouseY);
+    }
+
+    private void drawSkillRow(GuiGraphics graphics, int left, int right, int y,
+                              Component name, boolean passive, int level, boolean unlocked,
+                              Component status, Component detail,
+                              int statusColor, int mouseX, int mouseY) {
+        if (inside(mouseX, mouseY, left, y, right, y + SKILL_ROW_HEIGHT)) {
+            graphics.fill(left, y, right, y + SKILL_ROW_HEIGHT, COLOR_ROW_HOVER);
+        }
+        int nameColor = unlocked ? COLOR_TEXT : COLOR_MUTED;
+        graphics.drawString(this.font, name, left + 4, y + 2, nameColor);
+        int typeX = left + 4 + this.font.width(name) + 4;
+        String badge = "[" + Component.translatable(passive
+                ? "screen.riftcharms.skill.type_passive"
+                : "screen.riftcharms.skill.type_active").getString() + "]";
+        graphics.drawString(this.font, badge, typeX, y + 2, passive ? COLOR_PASSIVE : COLOR_ACTIVE);
+        int levelX = typeX + this.font.width(badge) + 4;
+        graphics.drawString(this.font, "Lv." + level, levelX, y + 2, COLOR_MUTED);
         graphics.drawString(this.font, status, right - this.font.width(status) - 4, y + 2, statusColor);
-        String detailText = this.font.plainSubstrByWidth(detail.getString(), right - left - 20);
+        String detailText = this.font.plainSubstrByWidth(detail.getString(), Math.max(10, right - left - 20));
         graphics.drawString(this.font, detailText, left + 12, y + 12, COLOR_MUTED);
     }
 
@@ -467,16 +678,11 @@ public class CharacterInfoScreen extends Screen {
             if (hovered) {
                 graphics.fill(left, y, right, y + 16, COLOR_ROW_HOVER);
             }
-            Component label;
             if (id == null) {
-                label = Component.translatable("screen.riftcharms.skills.slot.empty");
+                Component label = Component.translatable("screen.riftcharms.skills.slot.empty");
                 graphics.drawString(this.font, label, left + 4, y + 3, COLOR_MUTED);
             } else {
-                ResourceLocation parsed = ResourceLocation.tryParse(id);
-                label = parsed == null
-                        ? Component.literal(id)
-                        : Component.translatable("skill." + parsed.getNamespace() + "." + parsed.getPath());
-                graphics.drawString(this.font, label, left + 4, y + 3, COLOR_TEXT);
+                graphics.drawString(this.font, skillName(id), left + 4, y + 3, COLOR_TEXT);
                 slotHits.add(new SlotHit(left, y, right, y + 16, passive, id));
             }
             y += 17;
@@ -484,19 +690,340 @@ public class CharacterInfoScreen extends Screen {
         return y;
     }
 
-    private void drawPresetButton(GuiGraphics graphics, int x, int y, int width, int height,
-                                  Component label, boolean enabled, int mouseX, int mouseY) {
+    private void openSaveModal() {
+        modal = Modal.SAVE_PRESET;
+        activeInput = InputField.SAVE_NAME;
+        saveNameInput = defaultPresetName(CharacterInfoClientState.snapshot());
+    }
+
+    private void openPresetListModal() {
+        modal = Modal.PRESET_LIST;
+        activeInput = InputField.PRESET_SEARCH;
+        searchInput = "";
+        presetScroll = 0;
+    }
+
+    private void closeModal() {
+        modal = Modal.NONE;
+        activeInput = InputField.NONE;
+        modalButtonHits.clear();
+        presetHits.clear();
+    }
+
+    private void submitSavePreset() {
+        String name = saveNameInput.trim();
+        CharacterInfoNetwork.savePreset(name);
+        closeModal();
+    }
+
+    private void handleModalClick(double mouseX, double mouseY) {
+        for (ModalButtonHit hit : modalButtonHits) {
+            if (!inside(mouseX, mouseY, hit.x1(), hit.y1(), hit.x2(), hit.y2())) {
+                continue;
+            }
+            switch (hit.action()) {
+                case FOCUS_SAVE_NAME -> activeInput = InputField.SAVE_NAME;
+                case SAVE_CONFIRM -> submitSavePreset();
+                case SAVE_CANCEL -> closeModal();
+                case FOCUS_SEARCH -> activeInput = InputField.PRESET_SEARCH;
+                case CLOSE_PRESETS -> closeModal();
+            }
+            return;
+        }
+        if (modal == Modal.PRESET_LIST) {
+            for (PresetHit hit : presetHits) {
+                if (!inside(mouseX, mouseY, hit.x1(), hit.y1(), hit.x2(), hit.y2())) {
+                    continue;
+                }
+                if (hit.delete()) {
+                    CharacterInfoNetwork.deletePreset(hit.presetId());
+                } else {
+                    CharacterInfoNetwork.loadPreset(hit.presetId());
+                    closeModal();
+                }
+                return;
+            }
+        }
+    }
+
+    private void renderModal(GuiGraphics graphics, int mouseX, int mouseY) {
+        modalButtonHits.clear();
+        presetHits.clear();
+        graphics.fill(0, 0, this.width, this.height, 0x66000000);
+        if (modal == Modal.SAVE_PRESET) {
+            renderSaveModal(graphics, mouseX, mouseY);
+        } else if (modal == Modal.PRESET_LIST) {
+            renderPresetListModal(graphics, mouseX, mouseY);
+        }
+    }
+
+    private void renderSaveModal(GuiGraphics graphics, int mouseX, int mouseY) {
+        int width = Math.min(260, panelWidth - 20);
+        int height = 92;
+        int x = (this.width - width) / 2;
+        int y = (this.height - height) / 2;
+        drawModalFrame(graphics, x, y, width, height);
+        graphics.drawCenteredString(this.font, Component.translatable("screen.riftcharms.skills.preset.save_title"),
+                this.width / 2, y + 8, COLOR_TITLE);
+
+        int inputX = x + 14;
+        int inputY = y + 28;
+        int inputWidth = width - 28;
+        drawInputBox(graphics, inputX, inputY, inputWidth, 18, saveNameInput,
+                "screen.riftcharms.skills.preset.name_placeholder",
+                activeInput == InputField.SAVE_NAME, mouseX, mouseY);
+        modalButtonHits.add(new ModalButtonHit(inputX, inputY, inputX + inputWidth, inputY + 18,
+                ModalAction.FOCUS_SAVE_NAME));
+
+        int buttonWidth = 60;
+        int buttonY = y + height - 24;
+        int confirmX = x + width / 2 - buttonWidth - 4;
+        int cancelX = x + width / 2 + 4;
+        drawSmallButton(graphics, confirmX, buttonY, buttonWidth, 16,
+                Component.translatable("screen.riftcharms.skills.preset.confirm"), true, mouseX, mouseY);
+        modalButtonHits.add(new ModalButtonHit(confirmX, buttonY, confirmX + buttonWidth, buttonY + 16,
+                ModalAction.SAVE_CONFIRM));
+        drawSmallButton(graphics, cancelX, buttonY, buttonWidth, 16,
+                Component.translatable("screen.riftcharms.skills.preset.cancel"), true, mouseX, mouseY);
+        modalButtonHits.add(new ModalButtonHit(cancelX, buttonY, cancelX + buttonWidth, buttonY + 16,
+                ModalAction.SAVE_CANCEL));
+    }
+
+    private void renderPresetListModal(GuiGraphics graphics, int mouseX, int mouseY) {
+        int width = Math.min(380, panelWidth - 16);
+        int height = Math.min(240, panelHeight - 24);
+        int x = (this.width - width) / 2;
+        int y = (this.height - height) / 2;
+        drawModalFrame(graphics, x, y, width, height);
+        graphics.drawCenteredString(this.font, Component.translatable("screen.riftcharms.skills.preset.list_title"),
+                this.width / 2, y + 8, COLOR_TITLE);
+
+        int closeWidth = 44;
+        int closeX = x + width - closeWidth - 8;
+        drawSmallButton(graphics, closeX, y + 5, closeWidth, 14,
+                Component.translatable("screen.riftcharms.skills.preset.close"), true, mouseX, mouseY);
+        modalButtonHits.add(new ModalButtonHit(closeX, y + 5, closeX + closeWidth, y + 19,
+                ModalAction.CLOSE_PRESETS));
+
+        int inputX = x + 14;
+        int inputY = y + 26;
+        int inputWidth = width - 28;
+        drawInputBox(graphics, inputX, inputY, inputWidth, 18, searchInput,
+                "screen.riftcharms.skills.preset.search_placeholder",
+                activeInput == InputField.PRESET_SEARCH, mouseX, mouseY);
+        modalButtonHits.add(new ModalButtonHit(inputX, inputY, inputX + inputWidth, inputY + 18,
+                ModalAction.FOCUS_SEARCH));
+
+        int listX = x + 12;
+        int listY = y + 50;
+        int listRight = x + width - 12;
+        int listBottom = y + height - 10;
+        modalListX = listX;
+        modalListY = listY;
+        modalListRight = listRight;
+        modalListBottom = listBottom;
+        graphics.fill(listX, listY, listRight, listBottom, 0x30000000);
+        drawBorder(graphics, listX, listY, listRight, listBottom, COLOR_BORDER);
+
+        Snapshot snapshot = CharacterInfoClientState.snapshot();
+        List<PresetLine> allPresets = snapshot == null ? List.of() : snapshot.presets();
+        List<PresetLine> filtered = new ArrayList<>();
+        for (PresetLine preset : allPresets) {
+            if (matchesSubsequence(searchInput, preset.name())) {
+                filtered.add(preset);
+            }
+        }
+        int viewportHeight = listBottom - listY;
+        presetMaxScroll = Math.max(0, filtered.size() * PRESET_ROW_HEIGHT - viewportHeight);
+        presetScroll = clamp(presetScroll, 0, presetMaxScroll);
+        if (filtered.isEmpty()) {
+            Component message = Component.translatable(allPresets.isEmpty()
+                    ? "screen.riftcharms.skills.preset.empty"
+                    : "screen.riftcharms.skills.preset.no_match");
+            graphics.drawCenteredString(this.font, message, (listX + listRight) / 2,
+                    listY + Math.max(10, viewportHeight / 2 - 4), COLOR_MUTED);
+            return;
+        }
+
+        int deleteWidth = 34;
+        int deleteHeight = 14;
+        graphics.enableScissor(listX, listY, listRight, listBottom);
+        int rowY = listY - presetScroll;
+        for (PresetLine preset : filtered) {
+            if (rowY + PRESET_ROW_HEIGHT > listY && rowY < listBottom) {
+                boolean hovered = inside(mouseX, mouseY, listX, rowY, listRight, rowY + PRESET_ROW_HEIGHT);
+                if (hovered) {
+                    graphics.fill(listX, rowY, listRight, rowY + PRESET_ROW_HEIGHT, COLOR_ROW_HOVER);
+                }
+                String name = this.font.plainSubstrByWidth(preset.name(),
+                        Math.max(10, listRight - listX - deleteWidth - 16));
+                graphics.drawString(this.font, name, listX + 6, rowY + 4, COLOR_TEXT);
+                String summary = formatPresetSummary(preset);
+                String summaryText = this.font.plainSubstrByWidth(summary,
+                        Math.max(10, listRight - listX - deleteWidth - 16));
+                graphics.drawString(this.font, summaryText, listX + 6, rowY + 16, COLOR_MUTED);
+
+                int deleteX = listRight - deleteWidth - 4;
+                int deleteY = rowY + (PRESET_ROW_HEIGHT - deleteHeight) / 2;
+                drawSmallButton(graphics, deleteX, deleteY, deleteWidth, deleteHeight,
+                        Component.translatable("screen.riftcharms.skills.preset.delete"), true, mouseX, mouseY);
+                presetHits.add(new PresetHit(deleteX, deleteY, deleteX + deleteWidth, deleteY + deleteHeight,
+                        preset.id(), true));
+                presetHits.add(new PresetHit(listX + 2, rowY + 2, deleteX - 4, rowY + PRESET_ROW_HEIGHT - 2,
+                        preset.id(), false));
+            }
+            rowY += PRESET_ROW_HEIGHT;
+        }
+        graphics.disableScissor();
+        if (presetMaxScroll > 0) {
+            drawScrollbar(graphics, listRight - 4, listY, listBottom, presetScroll, presetMaxScroll,
+                    viewportHeight);
+        }
+    }
+
+    private void drawModalFrame(GuiGraphics graphics, int x, int y, int width, int height) {
+        graphics.fill(x, y, x + width, y + height, COLOR_MODAL_BG);
+        drawBorder(graphics, x, y, x + width, y + height, COLOR_BORDER);
+    }
+
+    private static void drawBorder(GuiGraphics graphics, int x1, int y1, int x2, int y2, int color) {
+        graphics.fill(x1, y1, x2, y1 + 1, color);
+        graphics.fill(x1, y2 - 1, x2, y2, color);
+        graphics.fill(x1, y1, x1 + 1, y2, color);
+        graphics.fill(x2 - 1, y1, x2, y2, color);
+    }
+
+    private void drawInputBox(GuiGraphics graphics, int x, int y, int width, int height, String text,
+                              String placeholderKey, boolean focused, int mouseX, int mouseY) {
+        graphics.fill(x, y, x + width, y + height, COLOR_INPUT_BG);
+        drawBorder(graphics, x, y, x + width, y + height, focused ? COLOR_REACHED : COLOR_INPUT_BORDER);
+        String display = text.isEmpty() ? Component.translatable(placeholderKey).getString() : text;
+        if (focused) {
+            display = display + "_";
+        }
+        String clipped = this.font.plainSubstrByWidth(display, width - 10);
+        graphics.drawString(this.font, clipped, x + 5, y + (height - this.font.lineHeight) / 2,
+                text.isEmpty() ? COLOR_MUTED : COLOR_TEXT);
+    }
+
+    private void drawSmallButton(GuiGraphics graphics, int x, int y, int width, int height,
+                                 Component label, boolean enabled, int mouseX, int mouseY) {
         boolean hovered = inside(mouseX, mouseY, x, y, x + width, y + height);
         int fill = !enabled ? 0x20FFFFFF : hovered ? 0x60FFFFFF : 0x30FFFFFF;
         graphics.fill(x, y, x + width, y + height, fill);
         int border = enabled ? COLOR_BORDER : 0xFF555555;
-        graphics.fill(x, y, x + width, y + 1, border);
-        graphics.fill(x, y + height - 1, x + width, y + height, border);
-        graphics.fill(x, y, x + 1, y + height, border);
-        graphics.fill(x + width - 1, y, x + width, y + height, border);
+        drawBorder(graphics, x, y, x + width, y + height, border);
         int color = enabled ? COLOR_TEXT : COLOR_MUTED;
-        graphics.drawString(this.font, label, x + (width - this.font.width(label)) / 2,
+        String text = this.font.plainSubstrByWidth(label.getString(), Math.max(4, width - 4));
+        graphics.drawString(this.font, text, x + (width - this.font.width(text)) / 2,
                 y + (height - this.font.lineHeight) / 2 + 1, color);
+    }
+
+    private void drawScrollbar(GuiGraphics graphics, int x, int top, int bottom, int scroll, int maxScroll,
+                               int viewportHeight) {
+        graphics.fill(x, top, x + 2, bottom, 0x40FFFFFF);
+        if (maxScroll <= 0 || viewportHeight <= 0) {
+            return;
+        }
+        int thumbHeight = Math.max(12, (int) ((long) viewportHeight * viewportHeight / (viewportHeight + maxScroll)));
+        int track = Math.max(1, viewportHeight - thumbHeight);
+        int thumbY = top + (int) ((long) track * scroll / maxScroll);
+        graphics.fill(x, thumbY, x + 2, thumbY + thumbHeight, COLOR_REACHED);
+    }
+
+    private void appendToActiveInput(String text) {
+        if (activeInput == InputField.NONE || text == null || text.isEmpty()) {
+            return;
+        }
+        String current = activeInput == InputField.SAVE_NAME ? saveNameInput : searchInput;
+        StringBuilder builder = new StringBuilder(current);
+        for (int i = 0; i < text.length(); ) {
+            int codePoint = text.codePointAt(i);
+            i += Character.charCount(codePoint);
+            if (Character.isISOControl(codePoint)) {
+                continue;
+            }
+            if (builder.codePointCount(0, builder.length()) >= MAX_INPUT_LENGTH) {
+                break;
+            }
+            builder.appendCodePoint(codePoint);
+        }
+        setActiveInput(builder.toString());
+    }
+
+    private void backspaceActiveInput() {
+        if (activeInput == InputField.NONE) {
+            return;
+        }
+        String current = activeInput == InputField.SAVE_NAME ? saveNameInput : searchInput;
+        if (current.isEmpty()) {
+            return;
+        }
+        int codePoint = current.codePointBefore(current.length());
+        setActiveInput(current.substring(0, current.length() - Character.charCount(codePoint)));
+    }
+
+    private void setActiveInput(String value) {
+        if (activeInput == InputField.SAVE_NAME) {
+            saveNameInput = value;
+        } else if (activeInput == InputField.PRESET_SEARCH) {
+            searchInput = value;
+            presetScroll = 0;
+        }
+    }
+
+    private String defaultPresetName(Snapshot snapshot) {
+        if (snapshot == null) {
+            return Component.translatable("screen.riftcharms.skills.preset.name_empty").getString();
+        }
+        List<String> parts = new ArrayList<>();
+        for (PassiveLine passive : snapshot.passives()) {
+            if (passive.equipped()) {
+                parts.add(skillName(passive.id()).getString());
+            }
+        }
+        for (ActiveSkillLine active : snapshot.activeSkills()) {
+            if (active.equipped()) {
+                parts.add(skillName(active.id()).getString());
+            }
+        }
+        if (parts.isEmpty()) {
+            return Component.translatable("screen.riftcharms.skills.preset.name_empty").getString();
+        }
+        String joined = String.join("-", parts);
+        int codePoints = joined.codePointCount(0, joined.length());
+        if (codePoints > MAX_INPUT_LENGTH) {
+            joined = joined.substring(0, joined.offsetByCodePoints(0, MAX_INPUT_LENGTH));
+        }
+        return joined;
+    }
+
+    private String formatPresetSummary(PresetLine preset) {
+        String passives = preset.passives().isEmpty()
+                ? "-"
+                : String.join(" / ", preset.passives().stream()
+                        .map(id -> skillName(id).getString()).toList());
+        String actives = preset.actives().isEmpty()
+                ? "-"
+                : String.join(" / ", preset.actives().stream()
+                        .map(id -> skillName(id).getString()).toList());
+        return Component.translatable("screen.riftcharms.skills.preset.summary", passives, actives).getString();
+    }
+
+    /** 按字符顺序做子序列匹配（ab 可匹配 ab / axxb / xxab / xaxb；空查询匹配全部）。 */
+    static boolean matchesSubsequence(String query, String text) {
+        String needle = query == null ? "" : query.trim().toLowerCase(Locale.ROOT);
+        if (needle.isEmpty()) {
+            return true;
+        }
+        String haystack = text == null ? "" : text.toLowerCase(Locale.ROOT);
+        int matched = 0;
+        for (int i = 0; i < haystack.length() && matched < needle.length(); i++) {
+            if (haystack.charAt(i) == needle.charAt(matched)) {
+                matched++;
+            }
+        }
+        return matched == needle.length();
     }
 
     private static String skillStatusKey(boolean unlocked, boolean equipped) {
@@ -516,12 +1043,42 @@ public class CharacterInfoScreen extends Screen {
         return equipped ? COLOR_REACHED : COLOR_TEXT;
     }
 
+    private static Component skillName(String id) {
+        ResourceLocation parsed = ResourceLocation.tryParse(id);
+        if (parsed == null) {
+            return Component.literal(id);
+        }
+        return Component.translatable("skill." + parsed.getNamespace() + "." + parsed.getPath());
+    }
+
+    private static String namespacePath(String id) {
+        ResourceLocation parsed = ResourceLocation.tryParse(id);
+        if (parsed == null) {
+            return "unknown";
+        }
+        return parsed.getNamespace() + "." + parsed.getPath();
+    }
+
+    private static Component trackName(String trackId) {
+        ResourceLocation parsed = ResourceLocation.tryParse(trackId);
+        return parsed == null
+                ? Component.literal(trackId)
+                : Component.translatable("proficiency." + parsed.getNamespace() + "." + parsed.getPath());
+    }
+
     private static boolean inside(double px, double py, int x1, int y1, int x2, int y2) {
         return px >= x1 && px <= x2 && py >= y1 && py <= y2;
     }
 
+    private static int clamp(int value, int min, int max) {
+        if (max < min) {
+            return min;
+        }
+        return Math.max(min, Math.min(max, value));
+    }
+
     private void renderBonds(GuiGraphics graphics, int left, int top, int right, int bottom) {
-        CharacterInfoNetwork.Snapshot snapshot = CharacterInfoClientState.snapshot();
+        Snapshot snapshot = CharacterInfoClientState.snapshot();
         if (snapshot == null) {
             graphics.drawCenteredString(this.font, Component.translatable("screen.riftcharms.loading"),
                     this.width / 2, top + 8, COLOR_MUTED);

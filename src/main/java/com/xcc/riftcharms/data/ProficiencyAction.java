@@ -28,7 +28,13 @@ public enum ProficiencyAction {
     EAT_FOOD("eat_food"),
 
     /** 挖掘方块（手持镐）。 */
-    MINE_BLOCK("mine_block");
+    MINE_BLOCK("mine_block"),
+
+    /** 收获成熟作物。 */
+    HARVEST_CROP("harvest_crop"),
+
+    /** 放置方块。 */
+    PLACE_BLOCK("place_block");
 
     public static final Codec<ProficiencyAction> CODEC = Codec.STRING.comapFlatMap(
             name -> Arrays.stream(values())

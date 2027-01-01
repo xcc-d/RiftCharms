@@ -3,7 +3,6 @@ package com.xcc.riftcharms.affix;
 import com.xcc.riftcharms.data.ActiveSkillDefinition;
 import com.xcc.riftcharms.data.PassiveDefinition;
 import com.xcc.riftcharms.tag.ThresholdEffectManager;
-import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
@@ -12,38 +11,45 @@ import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 
 /**
- * 技能预设保存与读取（roadmap P0-T07）：记录当前被动/主动装配方案，读取时校验解锁与栏位上限。
+ * 命名技能预设保存、读取与删除（roadmap P0-T07）：
+ * 保存当前被动/主动装配；读取时校验解锁、栏位上限与同级唯一后整体替换并重算效果。
  */
 public final class SkillPresets {
 
-    /** 预设槽数量（0..2）。 */
-    public static final int SLOT_COUNT = 3;
+    /** 预设名称最大字符数（按 Unicode 码点计）。 */
+    public static final int MAX_NAME_LENGTH = 32;
 
     private SkillPresets() {
     }
 
-    public static boolean save(ServerPlayer player, int slot) {
+    public static boolean save(ServerPlayer player, String rawName) {
         MinecraftServer server = player.getServer();
-        if (server == null || slot < 0 || slot >= SLOT_COUNT) {
+        if (server == null) {
             return false;
         }
         PlayerProgressData data = PlayerProgressData.get(server);
-        data.savePreset(player.getUUID(), slot, new PlayerProgressData.SkillLoadout(
+        String name = sanitizeName(rawName);
+        if (name.isEmpty()) {
+            name = "预设 " + (data.getPresets(player.getUUID()).size() + 1);
+        }
+        PlayerProgressData.SkillLoadout loadout = new PlayerProgressData.SkillLoadout(
                 data.getEquippedPassives(player.getUUID()),
-                data.getEquippedActives(player.getUUID())));
+                data.getEquippedActives(player.getUUID()));
+        data.createPreset(player.getUUID(), name, loadout);
         return true;
     }
 
-    public static boolean load(ServerPlayer player, int slot) {
+    public static boolean load(ServerPlayer player, int presetId) {
         MinecraftServer server = player.getServer();
-        if (server == null || slot < 0 || slot >= SLOT_COUNT) {
+        if (server == null) {
             return false;
         }
         PlayerProgressData data = PlayerProgressData.get(server);
-        PlayerProgressData.SkillLoadout loadout = data.getPreset(player.getUUID(), slot);
-        if (loadout == null) {
+        PlayerProgressData.SkillPreset preset = data.getPreset(player.getUUID(), presetId);
+        if (preset == null) {
             return false;
         }
+        PlayerProgressData.SkillLoadout loadout = preset.loadout();
         if (!isValidPassives(player, loadout.passives()) || !isValidActives(player, loadout.actives())) {
             return false;
         }
@@ -51,6 +57,27 @@ public final class SkillPresets {
         data.setEquippedActives(player.getUUID(), loadout.actives());
         ThresholdEffectManager.reconcile(player);
         return true;
+    }
+
+    public static boolean delete(ServerPlayer player, int presetId) {
+        MinecraftServer server = player.getServer();
+        if (server == null) {
+            return false;
+        }
+        return PlayerProgressData.get(server).deletePreset(player.getUUID(), presetId);
+    }
+
+    public static String sanitizeName(String rawName) {
+        if (rawName == null) {
+            return "";
+        }
+        String name = rawName.trim();
+        int codePoints = name.codePointCount(0, name.length());
+        if (codePoints > MAX_NAME_LENGTH) {
+            int end = name.offsetByCodePoints(0, MAX_NAME_LENGTH);
+            name = name.substring(0, end).trim();
+        }
+        return name;
     }
 
     private static boolean isValidPassives(ServerPlayer player, List<ResourceLocation> ids) {
