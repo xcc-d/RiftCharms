@@ -102,6 +102,9 @@ final class DungeonSession {
     private ServerBossEvent bossBar;
     private int bossSkillIndex;
     private long nextBossAttackTick;
+    private final Map<UUID, List<ItemStack>> pendingBossLoot = new LinkedHashMap<>();
+    private long bossExitDeadlineTick = -1;
+    private long lastBossCountdownSecond = -1;
     private long telegraphEndTick;
     private DungeonCatalog.BossSkill activeSkill;
     private Vec3 telegraphCenter = Vec3.ZERO;
@@ -628,18 +631,29 @@ final class DungeonSession {
         }
         totalExp += (int) Math.round(definition.completionExp() * difficulty.expMultiplier());
         floorCleared = true;
-        // 每人独立结算战利品：先加入背包/掉落，再弹窗展示
+        reviveAllDowned(server);
+        // 每人独立结算战利品：先记入待领取，离开副本时再入包并弹窗展示
         for (ServerPlayer member : onlineMembers(server)) {
-            List<ItemStack> loot = rollBossLoot(member);
-            for (ItemStack stack : loot) {
-                giveOrDrop(member, stack);
-            }
-            if (!loot.isEmpty()) {
-                DungeonNetwork.sendLootResult(member, loot);
-            }
+            pendingBossLoot.put(member.getUUID(), rollBossLoot(member));
+        }
+        ServerLevel level = server.getLevel(DungeonManager.RIFT_DIMENSION);
+        if (level != null && exitPoint != null) {
+            exitMarker = marker(originX, originZ, exitPoint, null, level);
+            bossExitDeadlineTick = level.getGameTime() + 1200;
+            lastBossCountdownSecond = -1;
         }
         broadcast(Component.translatable("message.riftcharms.dungeon.boss_defeated"));
-        finish(server, true, false);
+    }
+
+    private void claimBossLoot(ServerPlayer member) {
+        List<ItemStack> loot = pendingBossLoot.remove(member.getUUID());
+        if (loot == null || loot.isEmpty()) {
+            return;
+        }
+        for (ItemStack stack : loot) {
+            giveOrDrop(member, stack);
+        }
+        DungeonNetwork.sendLootResult(member, loot);
     }
 
     private void removeBossBar(MinecraftServer server) {
@@ -700,8 +714,25 @@ final class DungeonSession {
         long now = level.getGameTime();
         tickDowned(server, now);
         tickPortals(server);
+        if (finished) {
+            return;
+        }
         if ("boss".equalsIgnoreCase(definition.floors().get(floorIndex).type()) && !floorCleared) {
             tickBoss(server, level, now);
+        } else if (floorCleared && bossExitDeadlineTick > 0) {
+            long remaining = bossExitDeadlineTick - now;
+            if (remaining <= 0) {
+                finish(server, true, false);
+                return;
+            }
+            long seconds = (remaining + 19) / 20;
+            if (seconds != lastBossCountdownSecond) {
+                lastBossCountdownSecond = seconds;
+                for (ServerPlayer member : onlineMembers(server)) {
+                    member.displayClientMessage(Component.translatable(
+                            "message.riftcharms.dungeon.boss_exit_countdown", seconds), true);
+                }
+            }
         }
     }
 
@@ -1068,6 +1099,7 @@ final class DungeonSession {
                 }
             }
             clearBranchEffects(player);
+            claimBossLoot(player);
             if (!cleared || deathExit) {
                 applyDeathPenalty(player);
             }
@@ -1118,6 +1150,7 @@ final class DungeonSession {
         if (player != null && state != null) {
             player.setInvulnerable(state.wasInvulnerable());
             player.setGameMode(state.originalGameMode() == null ? GameType.SURVIVAL : state.originalGameMode());
+            claimBossLoot(player);
             teleportOut(server, player);
         }
         if (members.isEmpty()) {
