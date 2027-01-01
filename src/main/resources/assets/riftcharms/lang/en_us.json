@@ -1,3 +1,17 @@
 {
-  "itemGroup.riftcharms": "Rift Charms"
+  "itemGroup.riftcharms": "Rift Charms",
+  "item.riftcharms.charm_emberfang": "Emberfang",
+  "item.riftcharms.charm_bloodoath": "Bloodoath Sigil",
+  "item.riftcharms.charm_ashen_cleaver": "Ashen Cleaver",
+  "item.riftcharms.charm_wolfheart": "Wolfheart",
+  "item.riftcharms.charm_ruby_rage": "Ruby of Rage",
+  "item.riftcharms.charm_bone_totem": "Bone Totem",
+  "item.riftcharms.charm_glassheart": "Glass Heart",
+  "item.riftcharms.charm_shatterprism": "Shatter Prism",
+  "item.riftcharms.charm_fragile_edge": "Fragile Edge",
+  "item.riftcharms.charm_mirror_shard": "Mirror Shard",
+  "item.riftcharms.charm_icicle_loop": "Icicle Loop",
+  "item.riftcharms.charm_hollow_orb": "Hollow Orb",
+  "curios.identifier.rift_charm": "Rift Charm",
+  "curios.modifiers.rift_charm": "When worn as Rift Charm:"
 }
