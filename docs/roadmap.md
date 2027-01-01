@@ -33,7 +33,7 @@
 ### P0-T02 Curios 7 栏位接入
 - 内容：通过 `CuriosDataProvider` 注册 7 个通用饰品栏（`curios:rift_charm` 槽位，size 7）并挂到玩家；饰品实现 `ICurioItem` 并加入 `curios:rift_charm` 物品标签；创造标签页可见
 - 依赖：P0-T01
-- 验收：游戏中可把饰品拖入 7 个栏位，第 8 件无法放入
+- 验收：游戏中可把饰品拖入 7 个栏位，第 8 件无法放入；同一饰品 ID 无法重复装备（第二件被拒绝）
 
 ### P0-T03 标签计数 Tracker
 - 内容：单一 `TagTracker` 计算每标签实际件数（同 ID 去重）；监听装备/卸下/死亡/维度切换触发重算；每 N tick 校验兜底；调试命令 `/riftcharms tagcount`（仅调试模式）
