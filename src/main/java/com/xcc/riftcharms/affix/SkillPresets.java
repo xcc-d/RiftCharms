@@ -35,7 +35,7 @@ public final class SkillPresets {
         PlayerProgressData.SkillLoadout loadout = new PlayerProgressData.SkillLoadout(
                 data.getEquippedPassives(player.getUUID()),
                 data.getEquippedActives(player.getUUID()));
-        data.createPreset(player.getUUID(), name, loadout);
+        data.savePreset(player.getUUID(), name, loadout);
         return true;
     }
 

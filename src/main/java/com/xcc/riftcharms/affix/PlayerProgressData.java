@@ -114,7 +114,20 @@ public final class PlayerProgressData extends SavedData {
                     SkillLoadout loadout = new SkillLoadout(
                             readLocations(presetTag.getList("passives", Tag.TAG_STRING)),
                             readLocations(presetTag.getList("actives", Tag.TAG_STRING)));
-                    loadedPresets.add(new SkillPreset(id, name, loadout));
+                    int sameNameIndex = -1;
+                    for (int k = 0; k < loadedPresets.size(); k++) {
+                        if (loadedPresets.get(k).name().equals(name)) {
+                            sameNameIndex = k;
+                            break;
+                        }
+                    }
+                    if (sameNameIndex >= 0) {
+                        // 旧存档若已有同名预设，按覆盖规则合并：保留先出现项的位置与 ID，采用较新的配装
+                        SkillPreset kept = loadedPresets.get(sameNameIndex);
+                        loadedPresets.set(sameNameIndex, new SkillPreset(kept.id(), name, loadout));
+                    } else {
+                        loadedPresets.add(new SkillPreset(id, name, loadout));
+                    }
                 }
                 if (!loadedPresets.isEmpty()) {
                     data.presets.put(playerId, loadedPresets);
@@ -277,8 +290,30 @@ public final class PlayerProgressData extends SavedData {
         return null;
     }
 
-    public int createPreset(UUID playerId, String name, SkillLoadout loadout) {
+    /**
+     * 保存技能预设：同名预设互相覆盖（保留原 ID 与排序位置，仅更新配装并合并历史重复项）；
+     * 不存在同名时新建。
+     */
+    public int savePreset(UUID playerId, String name, SkillLoadout loadout) {
         List<SkillPreset> playerPresets = presets.computeIfAbsent(playerId, ignored -> new ArrayList<>());
+        int sameNameIndex = -1;
+        for (int i = 0; i < playerPresets.size(); i++) {
+            if (playerPresets.get(i).name().equals(name)) {
+                sameNameIndex = i;
+                break;
+            }
+        }
+        if (sameNameIndex >= 0) {
+            SkillPreset kept = playerPresets.get(sameNameIndex);
+            for (int i = playerPresets.size() - 1; i > sameNameIndex; i--) {
+                if (playerPresets.get(i).name().equals(name)) {
+                    playerPresets.remove(i);
+                }
+            }
+            playerPresets.set(sameNameIndex, new SkillPreset(kept.id(), name, loadout));
+            setDirty();
+            return kept.id();
+        }
         int nextId = maxPresetId(playerPresets) + 1;
         SkillPreset preset = new SkillPreset(nextId, name, loadout);
         playerPresets.add(preset);
