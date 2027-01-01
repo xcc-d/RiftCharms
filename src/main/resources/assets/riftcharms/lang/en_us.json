@@ -148,5 +148,8 @@
   "command.riftcharms.rules.damage_multiplier": "Damage taken multiplier: %s",
   "command.riftcharms.rule.disable_shield": "Disable shield block",
   "command.riftcharms.rule.damage_taken_multiplier": "Damage taken multiplier rule",
-  "command.riftcharms.state.reset_done": "Cleared player progress data: %s"
+  "command.riftcharms.state.reset_done": "Cleared player progress data: %s",
+  "command.riftcharms.state.snapshot_saved": "%s: saved current state snapshot (rift charm slots %s; saving again overwrites it)",
+  "command.riftcharms.state.snapshot_missing": "%s has no state snapshot to restore; run state save first.",
+  "command.riftcharms.state.snapshot_restored": "Restored %s to the saved snapshot"
 }

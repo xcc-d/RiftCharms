@@ -148,5 +148,8 @@
   "command.riftcharms.rules.damage_multiplier": "受伤倍率：%s",
   "command.riftcharms.rule.disable_shield": "禁用盾牌格挡",
   "command.riftcharms.rule.damage_taken_multiplier": "受伤倍率规则",
-  "command.riftcharms.state.reset_done": "已清空玩家进度数据：%s"
+  "command.riftcharms.state.reset_done": "已清空玩家进度数据：%s",
+  "command.riftcharms.state.snapshot_saved": "%s：已保存当前状态快照（裂隙饰品栏位 %s；再次保存会覆盖旧快照）",
+  "command.riftcharms.state.snapshot_missing": "%s 没有可回溯的状态快照，请先执行 state save。",
+  "command.riftcharms.state.snapshot_restored": "已将 %s 的状态回溯到快照"
 }
