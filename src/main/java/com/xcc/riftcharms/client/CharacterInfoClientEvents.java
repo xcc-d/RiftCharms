@@ -4,6 +4,7 @@ import com.xcc.riftcharms.RiftCharms;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
+import net.minecraft.client.gui.screens.inventory.AbstractContainerScreen;
 import net.minecraft.network.chat.Component;
 import net.minecraftforge.api.distmarker.Dist;
 import net.minecraftforge.event.TickEvent;
@@ -37,13 +38,15 @@ public final class CharacterInfoClientEvents {
     @SubscribeEvent
     public static void onScreenInit(ScreenEvent.Init.Post event) {
         Screen screen = event.getScreen();
-        if (!(screen instanceof ICuriosScreen)) {
+        if (!(screen instanceof ICuriosScreen) || !(screen instanceof AbstractContainerScreen<?> container)) {
             return;
         }
         int buttonWidth = 72;
         int buttonHeight = 18;
-        int x = Math.min(screen.width / 2 + 92, screen.width - buttonWidth - 4);
-        int y = Math.max(4, screen.height / 2 - 78);
+        // 放在物品栏面板左下角外侧，避开状态效果图标与 Curios 面板
+        int x = Math.max(4, container.getGuiLeft());
+        int y = Math.min(screen.height - buttonHeight - 4,
+                Math.max(4, container.getGuiTop() + container.getYSize() + 4));
         Button button = Button.builder(
                         Component.translatable("screen.riftcharms.character_info.button"),
                         ignored -> Minecraft.getInstance().setScreen(new CharacterInfoScreen()))

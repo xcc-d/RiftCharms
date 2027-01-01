@@ -23,6 +23,11 @@ public class LootResultScreen extends Screen {
     }
 
     @Override
+    public boolean isPauseScreen() {
+        return false;
+    }
+
+    @Override
     protected void init() {
         this.addRenderableWidget(Button.builder(Component.translatable("screen.riftcharms.loot.confirm"),
                         ignored -> this.onClose())

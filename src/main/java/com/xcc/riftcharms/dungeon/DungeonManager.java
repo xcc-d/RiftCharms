@@ -29,6 +29,7 @@ public final class DungeonManager {
     public static final double PARTY_RADIUS = 16.0;
 
     private static final Map<UUID, DungeonSession> BY_PLAYER = new LinkedHashMap<>();
+    private static final Map<UUID, PendingLootPopup> PENDING_LOOT_POPUPS = new LinkedHashMap<>();
     private static final Map<UUID, InviteSession> INVITES_BY_LEADER = new LinkedHashMap<>();
     private static final java.util.Random RANDOM = new java.util.Random();
     private static final long INVITE_TIMEOUT_MS = 15_000L;
@@ -56,7 +57,45 @@ public final class DungeonManager {
         }
     }
 
+    private static final class PendingLootPopup {
+        final List<ItemStack> stacks;
+        int delayTicks;
+
+        PendingLootPopup(List<ItemStack> stacks, int delayTicks) {
+            this.stacks = stacks;
+            this.delayTicks = delayTicks;
+        }
+    }
+
     private DungeonManager() {
+    }
+
+    /** 传送回主世界后延迟弹出战利品结算界面，避免维度切换把界面关闭。 */
+    public static void queueLootPopup(ServerPlayer player, List<ItemStack> stacks) {
+        if (player == null || stacks == null || stacks.isEmpty()) {
+            return;
+        }
+        PENDING_LOOT_POPUPS.put(player.getUUID(), new PendingLootPopup(List.copyOf(stacks), 10));
+    }
+
+    private static void tickLootPopups(MinecraftServer server) {
+        if (PENDING_LOOT_POPUPS.isEmpty()) {
+            return;
+        }
+        java.util.Iterator<Map.Entry<UUID, PendingLootPopup>> iterator = PENDING_LOOT_POPUPS.entrySet().iterator();
+        while (iterator.hasNext()) {
+            Map.Entry<UUID, PendingLootPopup> entry = iterator.next();
+            PendingLootPopup popup = entry.getValue();
+            if (popup.delayTicks > 0) {
+                popup.delayTicks--;
+                continue;
+            }
+            ServerPlayer player = server.getPlayerList().getPlayer(entry.getKey());
+            if (player != null) {
+                DungeonNetwork.sendLootResult(player, popup.stacks);
+            }
+            iterator.remove();
+        }
     }
 
     public static MinecraftServer server() {
@@ -418,6 +457,7 @@ public final class DungeonManager {
     public static void tick(MinecraftServer server) {
         lastServer = server;
         tickInvites(server);
+        tickLootPopups(server);
         if (BY_PLAYER.isEmpty()) {
             return;
         }

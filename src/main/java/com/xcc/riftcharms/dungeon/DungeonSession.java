@@ -47,6 +47,7 @@ import net.minecraft.world.item.Items;
 import net.minecraft.world.level.GameType;
 import net.minecraft.world.level.Level;
 import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.LanternBlock;
 import net.minecraft.world.level.block.Blocks;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.Vec3;
@@ -309,6 +310,7 @@ final class DungeonSession {
         BlockState wallState = state(template.wallBlock(), Blocks.DEEPSLATE_BRICKS.defaultBlockState());
         BlockState accentState = state(template.accentBlock(), Blocks.POLISHED_BLACKSTONE_BRICKS.defaultBlockState());
         BlockState lightState = state(template.lightBlock(), Blocks.SHROOMLIGHT.defaultBlockState());
+        boolean hangingLight = lightState.getBlock() instanceof LanternBlock;
         for (int x = -1; x <= width; x++) {
             for (int z = -1; z <= depth; z++) {
                 for (int y = 0; y <= height; y++) {
@@ -316,6 +318,7 @@ final class DungeonSession {
                     BlockState target = Blocks.AIR.defaultBlockState();
                     boolean inside = x >= 0 && x < width && z >= 0 && z < depth;
                     boolean border = (x == 0 || x == width - 1 || z == 0 || z == depth - 1) && inside;
+                    boolean lamp = (x - 2) % 4 == 0 && (z - 2) % 4 == 0;
                     if (y == 0 && inside) {
                         target = floorState;
                     } else if (border && y >= 1 && y <= 4) {
@@ -323,11 +326,20 @@ final class DungeonSession {
                                 || x == width - 1 && z == depth - 1 || (x == width / 2 && z == 0))
                                 ? accentState : wallState;
                     } else if (y == height && inside) {
-                        // 完整天花板作为支撑，灯源嵌入天花板网格，避免悬空或掉落
-                        boolean lamp = (x - 2) % 4 == 0 && (z - 2) % 4 == 0;
-                        target = lamp ? lightState : wallState;
+                        // 完整天花板作为支撑；灯笼类挂在天花板下方，方块类光源嵌入天花板网格
+                        target = (!hangingLight && lamp) ? lightState : wallState;
                     }
                     level.setBlockAndUpdate(pos, target);
+                }
+            }
+        }
+        if (hangingLight) {
+            BlockState hanging = lightState.setValue(LanternBlock.HANGING, Boolean.TRUE);
+            for (int x = 0; x < width; x++) {
+                for (int z = 0; z < depth; z++) {
+                    if ((x - 2) % 4 == 0 && (z - 2) % 4 == 0) {
+                        level.setBlockAndUpdate(new BlockPos(x0 + x, originY + height - 1, z0 + z), hanging);
+                    }
                 }
             }
         }
@@ -435,8 +447,15 @@ final class DungeonSession {
                 branchMarker = marker(originX, originZ, branchPortalPoint, null, level);
             }
         }
-        broadcast(Component.translatable("message.riftcharms.dungeon.floor_cleared",
-                floor.expReward() > 0 ? (int) Math.round(floor.expReward() * difficulty.expMultiplier()) : 0));
+        if (floor.branch() && branchPortalPoint != null) {
+            boolean hasBranch = !floor.branchRooms().isEmpty();
+            broadcast(Component.translatable(hasBranch ? "message.riftcharms.dungeon.floor_cleared_branch"
+                    : "message.riftcharms.dungeon.floor_cleared",
+                    floor.expReward() > 0 ? (int) Math.round(floor.expReward() * difficulty.expMultiplier()) : 0));
+        } else {
+            broadcast(Component.translatable("message.riftcharms.dungeon.floor_cleared",
+                    floor.expReward() > 0 ? (int) Math.round(floor.expReward() * difficulty.expMultiplier()) : 0));
+        }
     }
 
     private void dungeonClearReward(MinecraftServer server) {
@@ -649,15 +668,15 @@ final class DungeonSession {
         broadcast(Component.translatable("message.riftcharms.dungeon.boss_defeated"));
     }
 
-    private void claimBossLoot(ServerPlayer member) {
+    private List<ItemStack> claimBossLoot(ServerPlayer member) {
         List<ItemStack> loot = pendingBossLoot.remove(member.getUUID());
         if (loot == null || loot.isEmpty()) {
-            return;
+            return List.of();
         }
         for (ItemStack stack : loot) {
             giveOrDrop(member, stack);
         }
-        DungeonNetwork.sendLootResult(member, loot);
+        return loot;
     }
 
     private void removeBossBar(MinecraftServer server) {
@@ -1103,11 +1122,15 @@ final class DungeonSession {
                 }
             }
             clearBranchEffects(player);
-            claimBossLoot(player);
+            List<ItemStack> loot = claimBossLoot(player);
             if (!cleared || deathExit) {
                 applyDeathPenalty(player);
             }
             teleportOut(server, player);
+            if (!loot.isEmpty()) {
+                // 延迟到传送完成后弹出结算界面，避免被维度切换关闭
+                DungeonManager.queueLootPopup(player, loot);
+            }
         }
         DungeonManager.unregister(this);
     }
@@ -1154,8 +1177,11 @@ final class DungeonSession {
         if (player != null && state != null) {
             player.setInvulnerable(state.wasInvulnerable());
             player.setGameMode(state.originalGameMode() == null ? GameType.SURVIVAL : state.originalGameMode());
-            claimBossLoot(player);
+            List<ItemStack> loot = claimBossLoot(player);
             teleportOut(server, player);
+            if (!loot.isEmpty()) {
+                DungeonManager.queueLootPopup(player, loot);
+            }
         } else if (player != null) {
             GameType original = entryGameModes.remove(playerId);
             if (original != null) {
