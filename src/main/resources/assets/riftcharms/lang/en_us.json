@@ -249,6 +249,7 @@
   "message.riftcharms.talent.legacy_refunded": "Legacy talents cleared; refunded %s point(s).",
   "command.riftcharms.skill.fail.locked": "Skill loadout is locked inside the dungeon; edit it in the overworld.",
   "command.riftcharms.dungeon.left": "Abandoned the dungeon; click \"Exit Dungeon\" on the settlement screen to return.",
+  "command.riftcharms.dungeon.not_in": "You are not in a dungeon.",
   "command.riftcharms.dungeon.started": "Started dungeon debug entry with difficulty %s"
 ,
   "message.riftcharms.dungeon.revive_progress": "Reviving %s... stay crouched and still (%s%%)",

@@ -23,27 +23,40 @@ final class DungeonCommands {
 
     static LiteralArgumentBuilder<CommandSourceStack> node() {
         return Commands.literal("dungeon")
-                .requires(source -> source.hasPermission(2))
+                .then(Commands.literal("exit")
+                        .executes(context -> leave(context.getSource())))
+                .then(Commands.literal("leave")
+                        .executes(context -> leave(context.getSource())))
                 .then(Commands.literal("start")
+                        .requires(source -> source.hasPermission(2))
                         .executes(context -> start(context.getSource(), "normal"))
                         .then(Commands.argument("difficulty", StringArgumentType.word())
                                 .suggests((context, builder) -> SharedSuggestionProvider.suggest(
                                         List.of("easy", "normal", "hard"), builder))
                                 .executes(context -> start(context.getSource(),
-                                        StringArgumentType.getString(context, "difficulty")))))
-                .then(Commands.literal("leave")
-                        .executes(context -> {
-                            ServerPlayer player = context.getSource().getPlayer();
-                            if (player == null) {
-                                context.getSource().sendFailure(Component.translatable("command.riftcharms.player_only"));
-                                return 0;
-                            }
-                            MinecraftServer server = context.getSource().getServer();
-                            DungeonManager.abandon(server, player);
-                            context.getSource().sendSuccess(() -> Component.translatable(
-                                    "command.riftcharms.dungeon.left"), false);
-                            return 1;
-                        }));
+                                        StringArgumentType.getString(context, "difficulty")))));
+    }
+
+    /** 玩家级主动退出入口：任意玩家可用，仅作用于自己；按主动放弃处理（按死亡结算并弹出确认界面）。 */
+    static LiteralArgumentBuilder<CommandSourceStack> leaveNode() {
+        return Commands.literal("leave")
+                .executes(context -> leave(context.getSource()));
+    }
+
+    private static int leave(CommandSourceStack source) {
+        ServerPlayer player = source.getPlayer();
+        if (player == null) {
+            source.sendFailure(Component.translatable("command.riftcharms.player_only"));
+            return 0;
+        }
+        if (!DungeonManager.isInDungeon(player)) {
+            source.sendFailure(Component.translatable("command.riftcharms.dungeon.not_in"));
+            return 0;
+        }
+        MinecraftServer server = source.getServer();
+        DungeonManager.abandon(server, player);
+        source.sendSuccess(() -> Component.translatable("command.riftcharms.dungeon.left"), false);
+        return 1;
     }
 
     static LiteralArgumentBuilder<CommandSourceStack> levelNode() {

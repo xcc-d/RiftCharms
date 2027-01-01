@@ -30,6 +30,7 @@ public final class RiftCharmsCommands {
         root.then(SkillCommands.node());
         root.then(SlotsCommands.node());
         root.then(DungeonCommands.node());
+        root.then(DungeonCommands.leaveNode());
         root.then(DungeonCommands.levelNode());
         root.then(DungeonCommands.talentNode());
         DebugCommands.nodes().forEach(root::then);

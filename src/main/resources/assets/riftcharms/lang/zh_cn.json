@@ -249,6 +249,7 @@
   "message.riftcharms.talent.legacy_refunded": "旧版天赋已清空，返还 %s 点天赋点",
   "command.riftcharms.skill.fail.locked": "地牢内已锁定技能配置，离开后可在主世界修改",
   "command.riftcharms.dungeon.left": "已放弃当前副本，请在结算界面点击「退出地牢」返回",
+  "command.riftcharms.dungeon.not_in": "你当前不在地牢中",
   "command.riftcharms.dungeon.started": "已以难度 %s 开启地牢调试入场"
 ,
   "message.riftcharms.dungeon.revive_progress": "%s 正在被救起… 保持潜行且不要移动（%s%%）",
