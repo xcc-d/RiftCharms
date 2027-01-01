@@ -1,0 +1,12 @@
+{
+  "proficiency": "riftcharms:eating",
+  "level": 1,
+  "effects": [
+    {
+      "type": "attribute",
+      "attribute": "minecraft:generic.max_health",
+      "amount": 1.0,
+      "operation": "addition"
+    }
+  ]
+}

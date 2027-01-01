@@ -40,7 +40,7 @@ Windows 用 `gradlew.bat`。环境要求：JDK 17 + Forge 47.x 工具链（具�
 com.xcc.riftcharms
 ├── RiftCharms.java   入口：DeferredRegister（物品、创造标签页）
 ├── tag/      标签定义、计数 Tracker、阈值判定           → design D2/D3
-├── affix/    流派公式、熟练度、被动搭配                 → design D4
+├── affix/    行为熟练度进度条、被动/主动技能与预设装配 → design D4/D5
 ├── skill/    主动技能、技能槽                           → design D5
 ├── dungeon/  维度、房间生成、门控、局内流程             → design D6
 ├── loot/     掉落池、词缀权重、重复处理                 → design D7

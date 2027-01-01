@@ -1,0 +1,6 @@
+{
+  "level_thresholds": [0, 40, 140, 320, 600, 1000, 1550, 2250, 3100, 4200],
+  "action_points": {
+    "harvest_crop": 1
+  }
+}

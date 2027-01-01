@@ -23,7 +23,7 @@ import top.theillusivec4.curios.api.type.inventory.IDynamicStackHandler;
  * 标签计数 Tracker：全模组唯一的标签计数入口（design D3.2、conventions C4、roadmap P0-T03）。
  *
  * <ul>
- *   <li>只统计 7 个 {@code rift_charm} 栏位中已装备的饰品</li>
+ *   <li>只统计当前已解锁的 {@code rift_charm} 栏位中已装备的饰品（初始 4 个）</li>
  *   <li>同一物品 ID 在多个栏位只计一次</li>
  *   <li>计数只来自物品标签 {@code riftcharms:tag_*}，饰品本身不持有任何属性字段</li>
  *   <li>计数为派生数据，不持久化；登录/装备变化/死亡/维度切换/定时校验时重算</li>

@@ -1,0 +1,12 @@
+{
+  "proficiency": "riftcharms:combat",
+  "level": 1,
+  "effects": [
+    {
+      "type": "attribute",
+      "attribute": "minecraft:generic.max_health",
+      "amount": 2.0,
+      "operation": "addition"
+    }
+  ]
+}

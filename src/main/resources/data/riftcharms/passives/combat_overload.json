@@ -1,0 +1,12 @@
+{
+  "proficiency": "riftcharms:combat",
+  "level": 2,
+  "effects": [
+    {
+      "type": "attribute",
+      "attribute": "minecraft:generic.attack_speed",
+      "amount": 0.1,
+      "operation": "multiply_base"
+    }
+  ]
+}

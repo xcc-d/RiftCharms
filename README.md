@@ -1,6 +1,6 @@
 # Rift Charms（裂隙饰品）
 
-Roguelike 地牢模组：独立裂隙地牢、饰品标签羁绊、熟练度驱动的流派分支与技能。
+Roguelike 地牢模组：独立裂隙地牢、饰品标签羁绊、行为熟练度与技能搭配。
 
 - 开发协作入口（Agent 优先阅读）：`AGENTS.md`
 - 文档索引：`docs/README.md`
@@ -37,8 +37,8 @@ Windows 下使用 `gradlew.bat`。需要 Java 17 作为 Gradle 运行环境，�
 ```
 com.xcc.riftcharms
 ├── tag/      标签定义、计数 Tracker、阈值判定
-├── affix/    流派公式、分支选择、熟练度
-├── skill/    主动技能、技能槽
+├── affix/    行为熟练度、被动/主动技能与预设装配
+├── skill/    主动技能扩展（预留）
 ├── dungeon/  维度、房间生成、门控
 ├── loot/     掉落池、词缀权重
 ├── curio/    饰品物品、Curios 槽位适配

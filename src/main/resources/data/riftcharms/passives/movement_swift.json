@@ -1,0 +1,12 @@
+{
+  "proficiency": "riftcharms:movement",
+  "level": 1,
+  "effects": [
+    {
+      "type": "attribute",
+      "attribute": "minecraft:generic.movement_speed",
+      "amount": 0.05,
+      "operation": "multiply_base"
+    }
+  ]
+}
