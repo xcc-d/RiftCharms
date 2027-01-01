@@ -1,0 +1,18 @@
+{
+  "effects": [
+    {
+      "type": "attribute",
+      "attribute": "minecraft:generic.movement_speed",
+      "amount": 0.02,
+      "operation": "multiply_base"
+    },
+    {
+      "type": "condition",
+      "trigger": "on_damaged",
+      "duration_ticks": 60,
+      "attribute": "minecraft:generic.armor",
+      "amount": 2.0,
+      "operation": "addition"
+    }
+  ]
+}

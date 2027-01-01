@@ -34,6 +34,8 @@
   "screen.riftcharms.effect.damage_taken_multiplier": "Damage taken ×%s",
   "screen.riftcharms.mastery.placeholder": "Mastery system coming soon.",
   "screen.riftcharms.skills.placeholder": "Skill system coming soon.",
+  "tooltip.riftcharms.effects.header": "Item Effects",
+  "tooltip.riftcharms.effects.shift_hint": "Hold Shift to view full effects",
   "command.riftcharms.tagcount.empty": "No rift charm tag counts equipped.",
   "command.riftcharms.tagcount.line": "%s: %s"
 }

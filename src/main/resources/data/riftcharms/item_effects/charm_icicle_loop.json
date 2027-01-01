@@ -1,0 +1,15 @@
+{
+  "effects": [
+    {
+      "type": "attribute",
+      "attribute": "minecraft:generic.attack_speed",
+      "amount": 0.02,
+      "operation": "multiply_base"
+    },
+    {
+      "type": "rule",
+      "rule": "damage_taken_multiplier",
+      "amount": 1.01
+    }
+  ]
+}
