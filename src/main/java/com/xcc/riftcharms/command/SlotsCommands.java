@@ -35,7 +35,7 @@ import top.theillusivec4.curios.api.type.inventory.IDynamicStackHandler;
 final class SlotsCommands {
 
     /** 调试允许的裂隙饰品栏位上限（允许超过设计占位上限 7，仅作安全护栏）。 */
-    private static final int MAX_DEBUG_CHARM_SLOTS = 16;
+    static final int MAX_DEBUG_CHARM_SLOTS = 16;
 
     private SlotsCommands() {
     }

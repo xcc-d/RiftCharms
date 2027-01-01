@@ -7,6 +7,7 @@ import com.xcc.riftcharms.affix.PassiveEffects;
 import com.xcc.riftcharms.affix.PlayerProgressData;
 import com.xcc.riftcharms.affix.ProficiencyTables;
 import com.xcc.riftcharms.config.RiftCharmsConfig;
+import com.xcc.riftcharms.curio.CharmSlots;
 import com.xcc.riftcharms.curio.ItemEffects;
 import com.xcc.riftcharms.data.EffectDescription;
 import com.xcc.riftcharms.data.RuleType;
@@ -26,6 +27,10 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
+import top.theillusivec4.curios.api.CuriosApi;
+import top.theillusivec4.curios.api.type.capability.ICuriosItemHandler;
+import top.theillusivec4.curios.api.type.inventory.ICurioStacksHandler;
+import top.theillusivec4.curios.api.type.inventory.IDynamicStackHandler;
 
 /**
  * 数据核查与调试命令：{@code data}（权限等级 2）、{@code effects}/{@code rules}/{@code state reset ... confirm}（权限等级 2 且 debugMode 开启）。
@@ -76,6 +81,15 @@ final class DebugCommands {
                                 })),
                 Commands.literal("state")
                         .requires(debug)
+                        .then(Commands.literal("save")
+                                .then(Commands.argument("player", EntityArgument.player())
+                                        .executes(context -> saveSnapshot(context.getSource(),
+                                                EntityArgument.getPlayer(context, "player")))))
+                        .then(Commands.literal("restore")
+                                .then(Commands.argument("player", EntityArgument.player())
+                                        .then(Commands.literal("confirm")
+                                                .executes(context -> restoreSnapshot(context.getSource(),
+                                                        EntityArgument.getPlayer(context, "player"))))))
                         .then(Commands.literal("reset")
                                 .then(Commands.argument("player", EntityArgument.player())
                                         .then(Commands.literal("confirm")
@@ -93,6 +107,77 @@ final class DebugCommands {
                                                             player.getGameProfile().getName()), false);
                                                     return 1;
                                                 })))));
+    }
+
+    /** 保存当前状态快照（每名玩家一份，覆盖旧快照）：进度数据 + 当前裂隙饰品栏位数量。 */
+    private static int saveSnapshot(CommandSourceStack source, ServerPlayer player) {
+        MinecraftServer server = player.getServer();
+        if (server == null) {
+            return 0;
+        }
+        int charmSlots = CuriosApi.getCuriosInventory(player).resolve()
+                .flatMap(inventory -> inventory.getStacksHandler(CharmSlots.RIFT_CHARM))
+                .map(ICurioStacksHandler::getSlots)
+                .orElse(0);
+        PlayerProgressData.get(server).captureSnapshot(player.getUUID(), charmSlots);
+        source.sendSuccess(() -> Component.translatable("command.riftcharms.state.snapshot_saved",
+                player.getGameProfile().getName(), charmSlots), false);
+        return 1;
+    }
+
+    /** 回溯到已保存的状态快照；覆盖当前进度并尽可能恢复裂隙饰品栏位数量。 */
+    private static int restoreSnapshot(CommandSourceStack source, ServerPlayer player) {
+        MinecraftServer server = player.getServer();
+        if (server == null) {
+            return 0;
+        }
+        PlayerProgressData data = PlayerProgressData.get(server);
+        PlayerProgressData.PlayerSnapshot snapshot = data.getSnapshot(player.getUUID());
+        if (snapshot == null) {
+            source.sendFailure(Component.translatable("command.riftcharms.state.snapshot_missing",
+                    player.getGameProfile().getName()));
+            return 0;
+        }
+        if (snapshot.charmSlots() > 0) {
+            ICuriosItemHandler inventory = CuriosApi.getCuriosInventory(player).resolve().orElse(null);
+            ICurioStacksHandler handler = inventory == null
+                    ? null
+                    : inventory.getStacksHandler(CharmSlots.RIFT_CHARM).orElse(null);
+            if (handler == null) {
+                source.sendFailure(Component.translatable("command.riftcharms.slots.charm_missing"));
+                return 0;
+            }
+            int currentSlots = handler.getSlots();
+            int target = Math.max(1, Math.min(SlotsCommands.MAX_DEBUG_CHARM_SLOTS, snapshot.charmSlots()));
+            if (target < currentSlots) {
+                IDynamicStackHandler stacks = handler.getStacks();
+                int occupied = 0;
+                for (int slot = target; slot < currentSlots; slot++) {
+                    if (!stacks.getStackInSlot(slot).isEmpty()) {
+                        occupied++;
+                    }
+                }
+                if (occupied > 0) {
+                    source.sendFailure(Component.translatable("command.riftcharms.slots.charm_busy", occupied));
+                    return 0;
+                }
+            }
+            if (target != currentSlots) {
+                if (target < currentSlots) {
+                    inventory.shrinkSlotType(CharmSlots.RIFT_CHARM, currentSlots - target);
+                } else {
+                    inventory.growSlotType(CharmSlots.RIFT_CHARM, target - currentSlots);
+                }
+                source.sendSuccess(() -> Component.translatable("command.riftcharms.slots.updated",
+                        Component.translatable("command.riftcharms.kind.charm"), currentSlots, target), false);
+            }
+        }
+        data.applySnapshot(player.getUUID(), snapshot);
+        TagTracker.recalculate(player);
+        ThresholdEffectManager.reconcile(player);
+        source.sendSuccess(() -> Component.translatable("command.riftcharms.state.snapshot_restored",
+                player.getGameProfile().getName()), false);
+        return 1;
     }
 
     private static int sendData(CommandSourceStack source) {

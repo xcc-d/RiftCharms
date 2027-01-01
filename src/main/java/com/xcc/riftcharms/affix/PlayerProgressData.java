@@ -36,6 +36,28 @@ public final class PlayerProgressData extends SavedData {
     public record SkillPreset(int id, String name, SkillLoadout loadout) {
     }
 
+    /**
+     * 调试用玩家状态快照（每名玩家仅保留一份，再次保存覆盖旧快照）。
+     * 记录进度数据中的全部字段以及裂隙饰品栏位数量；快照本身不随状态回溯或清空而改变。
+     */
+    public record PlayerSnapshot(Map<ResourceLocation, Integer> proficiency,
+                                 List<ResourceLocation> passives,
+                                 List<ResourceLocation> actives,
+                                 List<SkillPreset> presets,
+                                 Map<ResourceLocation, Integer> bondBonuses,
+                                 int passiveSlotBonus,
+                                 int activeSlotBonus,
+                                 int charmSlots) {
+
+        public PlayerSnapshot {
+            proficiency = Map.copyOf(proficiency);
+            passives = List.copyOf(passives);
+            actives = List.copyOf(actives);
+            presets = List.copyOf(presets);
+            bondBonuses = Map.copyOf(bondBonuses);
+        }
+    }
+
     private final Map<UUID, Map<ResourceLocation, Integer>> proficiency = new HashMap<>();
     private final Map<UUID, List<ResourceLocation>> equippedPassives = new HashMap<>();
     private final Map<UUID, List<ResourceLocation>> equippedActives = new HashMap<>();
@@ -46,6 +68,8 @@ public final class PlayerProgressData extends SavedData {
     private final Map<UUID, Integer> passiveSlotBonuses = new HashMap<>();
     /** 主动按键位上限加值（相对初始栏位的偏移）。 */
     private final Map<UUID, Integer> activeSlotBonuses = new HashMap<>();
+    /** 调试快照：每名玩家最多一份。 */
+    private final Map<UUID, PlayerSnapshot> snapshots = new HashMap<>();
 
     public static PlayerProgressData get(MinecraftServer server) {
         return server.overworld().getDataStorage()
@@ -63,40 +87,16 @@ public final class PlayerProgressData extends SavedData {
             } catch (IllegalArgumentException exception) {
                 continue;
             }
-            CompoundTag profTag = playerTag.getCompound("proficiency");
-            for (String key : profTag.getAllKeys()) {
-                int points;
-                if (profTag.contains(key, Tag.TAG_INT)) {
-                    points = profTag.getInt(key);
-                } else if (profTag.contains(key, Tag.TAG_DOUBLE)) {
-                    points = (int) Math.round(profTag.getDouble(key));
-                } else if (profTag.contains(key, Tag.TAG_FLOAT)) {
-                    points = Math.round(profTag.getFloat(key));
-                } else {
-                    continue;
-                }
-                if (points <= 0) {
-                    continue;
-                }
-                ResourceLocation trackId = ResourceLocation.tryParse(key);
-                if (trackId != null) {
-                    data.proficiency.computeIfAbsent(playerId, ignored -> new HashMap<>())
-                            .put(trackId, points);
-                }
+            Map<ResourceLocation, Integer> loadedPoints = readProficiency(playerTag.getCompound("proficiency"));
+            if (!loadedPoints.isEmpty()) {
+                data.proficiency.put(playerId, new HashMap<>(loadedPoints));
             }
             data.equippedPassives.put(playerId, readLocations(playerTag.getList("passives", Tag.TAG_STRING)));
             data.equippedActives.put(playerId, readLocations(playerTag.getList("actives", Tag.TAG_STRING)));
 
-            CompoundTag bondTag = playerTag.getCompound("bond_bonus");
-            for (String key : bondTag.getAllKeys()) {
-                if (!bondTag.contains(key, Tag.TAG_INT)) {
-                    continue;
-                }
-                int bonus = bondTag.getInt(key);
-                ResourceLocation tagId = ResourceLocation.tryParse(key);
-                if (tagId != null && bonus != 0) {
-                    data.bondBonuses.computeIfAbsent(playerId, ignored -> new HashMap<>()).put(tagId, bonus);
-                }
+            Map<ResourceLocation, Integer> loadedBondBonuses = readBondBonuses(playerTag.getCompound("bond_bonus"));
+            if (!loadedBondBonuses.isEmpty()) {
+                data.bondBonuses.put(playerId, new HashMap<>(loadedBondBonuses));
             }
             if (playerTag.contains("passive_slot_bonus", Tag.TAG_INT)) {
                 int bonus = playerTag.getInt("passive_slot_bonus");
@@ -111,57 +111,12 @@ public final class PlayerProgressData extends SavedData {
                 }
             }
 
-            ListTag presetList = playerTag.getList("presets", Tag.TAG_COMPOUND);
-            if (!presetList.isEmpty()) {
-                List<SkillPreset> loadedPresets = new ArrayList<>();
-                Set<Integer> usedIds = new HashSet<>();
-                for (int j = 0; j < presetList.size(); j++) {
-                    CompoundTag presetTag = presetList.getCompound(j);
-                    int id = -1;
-                    String name = null;
-                    if (presetTag.contains("id", Tag.TAG_INT)) {
-                        id = presetTag.getInt("id");
-                    } else if (presetTag.contains("slot", Tag.TAG_INT)) {
-                        id = presetTag.getInt("slot");
-                        name = "预设 " + (id + 1);
-                    }
-                    if (presetTag.contains("name", Tag.TAG_STRING)) {
-                        name = presetTag.getString("name");
-                    }
-                    while (id < 0 || usedIds.contains(id)) {
-                        id = maxPresetId(loadedPresets) + 1;
-                        if (usedIds.contains(id)) {
-                            break;
-                        }
-                    }
-                    if (id < 0 || usedIds.contains(id)) {
-                        continue;
-                    }
-                    usedIds.add(id);
-                    if (name == null || name.isBlank()) {
-                        name = "预设 " + (loadedPresets.size() + 1);
-                    }
-                    SkillLoadout loadout = new SkillLoadout(
-                            readLocations(presetTag.getList("passives", Tag.TAG_STRING)),
-                            readLocations(presetTag.getList("actives", Tag.TAG_STRING)));
-                    int sameNameIndex = -1;
-                    for (int k = 0; k < loadedPresets.size(); k++) {
-                        if (loadedPresets.get(k).name().equals(name)) {
-                            sameNameIndex = k;
-                            break;
-                        }
-                    }
-                    if (sameNameIndex >= 0) {
-                        // 旧存档若已有同名预设，按覆盖规则合并：保留先出现项的位置与 ID，采用较新的配装
-                        SkillPreset kept = loadedPresets.get(sameNameIndex);
-                        loadedPresets.set(sameNameIndex, new SkillPreset(kept.id(), name, loadout));
-                    } else {
-                        loadedPresets.add(new SkillPreset(id, name, loadout));
-                    }
-                }
-                if (!loadedPresets.isEmpty()) {
-                    data.presets.put(playerId, loadedPresets);
-                }
+            List<SkillPreset> loadedPresets = readPresets(playerTag.getList("presets", Tag.TAG_COMPOUND));
+            if (!loadedPresets.isEmpty()) {
+                data.presets.put(playerId, loadedPresets);
+            }
+            if (playerTag.contains("snapshot", Tag.TAG_COMPOUND)) {
+                data.snapshots.put(playerId, readSnapshot(playerTag.getCompound("snapshot")));
             }
         }
         return data;
@@ -177,6 +132,7 @@ public final class PlayerProgressData extends SavedData {
         playerIds.addAll(bondBonuses.keySet());
         playerIds.addAll(passiveSlotBonuses.keySet());
         playerIds.addAll(activeSlotBonuses.keySet());
+        playerIds.addAll(snapshots.keySet());
 
         ListTag players = new ListTag();
         for (UUID playerId : playerIds) {
@@ -186,17 +142,9 @@ public final class PlayerProgressData extends SavedData {
             if (points != null && !points.isEmpty()) {
                 playerTag.put("proficiency", saveProficiency(points));
             }
-            Map<ResourceLocation, Integer> bonuses = bondBonuses.get(playerId);
-            if (bonuses != null && !bonuses.isEmpty()) {
-                CompoundTag bondTag = new CompoundTag();
-                bonuses.forEach((tagId, bonus) -> {
-                    if (bonus != 0) {
-                        bondTag.putInt(tagId.toString(), bonus);
-                    }
-                });
-                if (!bondTag.isEmpty()) {
-                    playerTag.put("bond_bonus", bondTag);
-                }
+            CompoundTag bondTag = writeBondBonuses(bondBonuses.get(playerId));
+            if (!bondTag.isEmpty()) {
+                playerTag.put("bond_bonus", bondTag);
             }
             Integer passiveSlotBonus = passiveSlotBonuses.get(playerId);
             if (passiveSlotBonus != null && passiveSlotBonus != 0) {
@@ -216,16 +164,11 @@ public final class PlayerProgressData extends SavedData {
             }
             List<SkillPreset> playerPresets = presets.get(playerId);
             if (playerPresets != null && !playerPresets.isEmpty()) {
-                ListTag presetList = new ListTag();
-                for (SkillPreset preset : playerPresets) {
-                    CompoundTag presetTag = new CompoundTag();
-                    presetTag.putInt("id", preset.id());
-                    presetTag.putString("name", preset.name());
-                    presetTag.put("passives", saveLocations(preset.loadout().passives()));
-                    presetTag.put("actives", saveLocations(preset.loadout().actives()));
-                    presetList.add(presetTag);
-                }
-                playerTag.put("presets", presetList);
+                playerTag.put("presets", writePresets(playerPresets));
+            }
+            PlayerSnapshot snapshot = snapshots.get(playerId);
+            if (snapshot != null) {
+                playerTag.put("snapshot", writeSnapshot(snapshot));
             }
             if (!playerTag.isEmpty()) {
                 players.add(playerTag);
@@ -458,7 +401,7 @@ public final class PlayerProgressData extends SavedData {
         setDirty();
     }
 
-    /** 清空某玩家全部持久化进度（专精、装配、预设、共鸣加值、栏位加值）。 */
+    /** 清空某玩家全部持久化进度（专精、装配、预设、共鸣加值、栏位加值）；不影响已保存的调试快照。 */
     public void clearPlayer(UUID playerId) {
         proficiency.remove(playerId);
         equippedPassives.remove(playerId);
@@ -468,6 +411,97 @@ public final class PlayerProgressData extends SavedData {
         passiveSlotBonuses.remove(playerId);
         activeSlotBonuses.remove(playerId);
         setDirty();
+    }
+
+    /** 把玩家当前进度状态保存为唯一一份快照（覆盖旧快照）。 */
+    public void captureSnapshot(UUID playerId, int charmSlots) {
+        Map<ResourceLocation, Integer> points = new HashMap<>();
+        Map<ResourceLocation, Integer> storedPoints = proficiency.get(playerId);
+        if (storedPoints != null) {
+            storedPoints.forEach((trackId, value) -> {
+                if (value != null && value > 0) {
+                    points.put(trackId, value);
+                }
+            });
+        }
+        snapshots.put(playerId, new PlayerSnapshot(
+                points,
+                getEquippedPassives(playerId),
+                getEquippedActives(playerId),
+                getPresets(playerId),
+                getBondBonuses(playerId),
+                getPassiveSlotBonus(playerId),
+                getActiveSlotBonus(playerId),
+                charmSlots));
+        setDirty();
+    }
+
+    public PlayerSnapshot getSnapshot(UUID playerId) {
+        return snapshots.get(playerId);
+    }
+
+    public boolean hasSnapshot(UUID playerId) {
+        return snapshots.containsKey(playerId);
+    }
+
+    /** 用快照整体替换该玩家的进度状态（不改变快照本身）；快照为空时返回 false。 */
+    public boolean applySnapshot(UUID playerId, PlayerSnapshot snapshot) {
+        if (snapshot == null) {
+            return false;
+        }
+        if (snapshot.proficiency().isEmpty()) {
+            proficiency.remove(playerId);
+        } else {
+            Map<ResourceLocation, Integer> points = new HashMap<>();
+            snapshot.proficiency().forEach((trackId, value) -> {
+                if (value != null && value > 0) {
+                    points.put(trackId, value);
+                }
+            });
+            if (points.isEmpty()) {
+                proficiency.remove(playerId);
+            } else {
+                proficiency.put(playerId, points);
+            }
+        }
+        if (snapshot.passives().isEmpty()) {
+            equippedPassives.remove(playerId);
+        } else {
+            equippedPassives.put(playerId, new ArrayList<>(snapshot.passives()));
+        }
+        if (snapshot.actives().isEmpty()) {
+            equippedActives.remove(playerId);
+        } else {
+            equippedActives.put(playerId, new ArrayList<>(snapshot.actives()));
+        }
+        if (snapshot.presets().isEmpty()) {
+            presets.remove(playerId);
+        } else {
+            presets.put(playerId, new ArrayList<>(snapshot.presets()));
+        }
+        Map<ResourceLocation, Integer> bonuses = new HashMap<>();
+        snapshot.bondBonuses().forEach((tagId, value) -> {
+            if (value != null && value != 0) {
+                bonuses.put(tagId, value);
+            }
+        });
+        if (bonuses.isEmpty()) {
+            bondBonuses.remove(playerId);
+        } else {
+            bondBonuses.put(playerId, bonuses);
+        }
+        if (snapshot.passiveSlotBonus() == 0) {
+            passiveSlotBonuses.remove(playerId);
+        } else {
+            passiveSlotBonuses.put(playerId, snapshot.passiveSlotBonus());
+        }
+        if (snapshot.activeSlotBonus() == 0) {
+            activeSlotBonuses.remove(playerId);
+        } else {
+            activeSlotBonuses.put(playerId, snapshot.activeSlotBonus());
+        }
+        setDirty();
+        return true;
     }
 
     private static int maxPresetId(List<SkillPreset> list) {
@@ -505,5 +539,153 @@ public final class PlayerProgressData extends SavedData {
             list.add(StringTag.valueOf(id.toString()));
         }
         return list;
+    }
+
+    private static Map<ResourceLocation, Integer> readProficiency(CompoundTag profTag) {
+        Map<ResourceLocation, Integer> points = new HashMap<>();
+        for (String key : profTag.getAllKeys()) {
+            int value;
+            if (profTag.contains(key, Tag.TAG_INT)) {
+                value = profTag.getInt(key);
+            } else if (profTag.contains(key, Tag.TAG_DOUBLE)) {
+                value = (int) Math.round(profTag.getDouble(key));
+            } else if (profTag.contains(key, Tag.TAG_FLOAT)) {
+                value = Math.round(profTag.getFloat(key));
+            } else {
+                continue;
+            }
+            if (value <= 0) {
+                continue;
+            }
+            ResourceLocation trackId = ResourceLocation.tryParse(key);
+            if (trackId != null) {
+                points.put(trackId, value);
+            }
+        }
+        return points;
+    }
+
+    private static Map<ResourceLocation, Integer> readBondBonuses(CompoundTag bondTag) {
+        Map<ResourceLocation, Integer> bonuses = new HashMap<>();
+        for (String key : bondTag.getAllKeys()) {
+            if (!bondTag.contains(key, Tag.TAG_INT)) {
+                continue;
+            }
+            int bonus = bondTag.getInt(key);
+            ResourceLocation tagId = ResourceLocation.tryParse(key);
+            if (tagId != null && bonus != 0) {
+                bonuses.put(tagId, bonus);
+            }
+        }
+        return bonuses;
+    }
+
+    private static CompoundTag writeBondBonuses(Map<ResourceLocation, Integer> bonuses) {
+        CompoundTag bondTag = new CompoundTag();
+        if (bonuses != null) {
+            bonuses.forEach((tagId, bonus) -> {
+                if (bonus != null && bonus != 0) {
+                    bondTag.putInt(tagId.toString(), bonus);
+                }
+            });
+        }
+        return bondTag;
+    }
+
+    private static List<SkillPreset> readPresets(ListTag presetList) {
+        List<SkillPreset> loadedPresets = new ArrayList<>();
+        if (presetList.isEmpty()) {
+            return loadedPresets;
+        }
+        Set<Integer> usedIds = new HashSet<>();
+        for (int j = 0; j < presetList.size(); j++) {
+            CompoundTag presetTag = presetList.getCompound(j);
+            int id = -1;
+            String name = null;
+            if (presetTag.contains("id", Tag.TAG_INT)) {
+                id = presetTag.getInt("id");
+            } else if (presetTag.contains("slot", Tag.TAG_INT)) {
+                id = presetTag.getInt("slot");
+                name = "预设 " + (id + 1);
+            }
+            if (presetTag.contains("name", Tag.TAG_STRING)) {
+                name = presetTag.getString("name");
+            }
+            while (id < 0 || usedIds.contains(id)) {
+                id = maxPresetId(loadedPresets) + 1;
+                if (usedIds.contains(id)) {
+                    break;
+                }
+            }
+            if (id < 0 || usedIds.contains(id)) {
+                continue;
+            }
+            usedIds.add(id);
+            if (name == null || name.isBlank()) {
+                name = "预设 " + (loadedPresets.size() + 1);
+            }
+            SkillLoadout loadout = new SkillLoadout(
+                    readLocations(presetTag.getList("passives", Tag.TAG_STRING)),
+                    readLocations(presetTag.getList("actives", Tag.TAG_STRING)));
+            int sameNameIndex = -1;
+            for (int k = 0; k < loadedPresets.size(); k++) {
+                if (loadedPresets.get(k).name().equals(name)) {
+                    sameNameIndex = k;
+                    break;
+                }
+            }
+            if (sameNameIndex >= 0) {
+                // 旧存档若已有同名预设，按覆盖规则合并：保留先出现项的位置与 ID，采用较新的配装
+                SkillPreset kept = loadedPresets.get(sameNameIndex);
+                loadedPresets.set(sameNameIndex, new SkillPreset(kept.id(), name, loadout));
+            } else {
+                loadedPresets.add(new SkillPreset(id, name, loadout));
+            }
+        }
+        return loadedPresets;
+    }
+
+    private static ListTag writePresets(List<SkillPreset> presetList) {
+        ListTag list = new ListTag();
+        for (SkillPreset preset : presetList) {
+            CompoundTag presetTag = new CompoundTag();
+            presetTag.putInt("id", preset.id());
+            presetTag.putString("name", preset.name());
+            presetTag.put("passives", saveLocations(preset.loadout().passives()));
+            presetTag.put("actives", saveLocations(preset.loadout().actives()));
+            list.add(presetTag);
+        }
+        return list;
+    }
+
+    private static PlayerSnapshot readSnapshot(CompoundTag tag) {
+        return new PlayerSnapshot(
+                readProficiency(tag.getCompound("proficiency")),
+                readLocations(tag.getList("passives", Tag.TAG_STRING)),
+                readLocations(tag.getList("actives", Tag.TAG_STRING)),
+                readPresets(tag.getList("presets", Tag.TAG_COMPOUND)),
+                readBondBonuses(tag.getCompound("bond_bonus")),
+                tag.getInt("passive_slot_bonus"),
+                tag.getInt("active_slot_bonus"),
+                tag.getInt("charm_slots"));
+    }
+
+    private static CompoundTag writeSnapshot(PlayerSnapshot snapshot) {
+        CompoundTag tag = new CompoundTag();
+        CompoundTag profTag = saveProficiency(snapshot.proficiency());
+        if (!profTag.isEmpty()) {
+            tag.put("proficiency", profTag);
+        }
+        tag.put("passives", saveLocations(snapshot.passives()));
+        tag.put("actives", saveLocations(snapshot.actives()));
+        tag.put("presets", writePresets(snapshot.presets()));
+        CompoundTag bondTag = writeBondBonuses(snapshot.bondBonuses());
+        if (!bondTag.isEmpty()) {
+            tag.put("bond_bonus", bondTag);
+        }
+        tag.putInt("passive_slot_bonus", snapshot.passiveSlotBonus());
+        tag.putInt("active_slot_bonus", snapshot.activeSlotBonus());
+        tag.putInt("charm_slots", snapshot.charmSlots());
+        return tag;
     }
 }
