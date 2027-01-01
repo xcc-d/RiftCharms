@@ -1,0 +1,18 @@
+{
+  "effects": [
+    {
+      "type": "attribute",
+      "attribute": "minecraft:generic.max_health",
+      "amount": 2.0,
+      "operation": "addition"
+    },
+    {
+      "type": "condition",
+      "trigger": "on_damaged",
+      "duration_ticks": 80,
+      "attribute": "minecraft:generic.attack_damage",
+      "amount": 0.03,
+      "operation": "multiply_base"
+    }
+  ]
+}
