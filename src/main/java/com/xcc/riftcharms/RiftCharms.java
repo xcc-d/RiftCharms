@@ -1,6 +1,7 @@
 package com.xcc.riftcharms;
 
 import com.mojang.logging.LogUtils;
+import com.xcc.riftcharms.config.RiftCharmsConfig;
 import com.xcc.riftcharms.curio.ModCharmItems;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.network.chat.Component;
@@ -11,6 +12,7 @@ import net.minecraft.world.item.Items;
 import net.minecraftforge.event.BuildCreativeModeTabContentsEvent;
 import net.minecraftforge.eventbus.api.IEventBus;
 import net.minecraftforge.fml.common.Mod;
+import net.minecraftforge.fml.config.ModConfig;
 import net.minecraftforge.fml.javafmlmod.FMLJavaModLoadingContext;
 import net.minecraftforge.registries.DeferredRegister;
 import net.minecraftforge.registries.ForgeRegistries;
@@ -49,6 +51,8 @@ public class RiftCharms {
         ITEMS.register(modBus);
         CREATIVE_TABS.register(modBus);
         modBus.addListener(this::addCreativeTabContents);
+        net.minecraftforge.fml.ModLoadingContext.get()
+                .registerConfig(ModConfig.Type.COMMON, RiftCharmsConfig.SPEC);
 
         LOGGER.info("Rift Charms 初始化（MC 1.20.1 / Forge 47.x）");
     }

@@ -13,5 +13,7 @@
   "item.riftcharms.charm_icicle_loop": "Icicle Loop",
   "item.riftcharms.charm_hollow_orb": "Hollow Orb",
   "curios.identifier.rift_charm": "Rift Charm",
-  "curios.modifiers.rift_charm": "When worn as Rift Charm:"
+  "curios.modifiers.rift_charm": "When worn as Rift Charm:",
+  "command.riftcharms.tagcount.empty": "No rift charm tag counts equipped.",
+  "command.riftcharms.tagcount.line": "%s: %s"
 }

@@ -1,6 +1,7 @@
 package com.xcc.riftcharms.data;
 
 import com.xcc.riftcharms.RiftCharms;
+import com.xcc.riftcharms.curio.CharmSlots;
 import java.util.concurrent.CompletableFuture;
 import net.minecraft.core.HolderLookup;
 import net.minecraft.data.PackOutput;
@@ -16,12 +17,6 @@ import top.theillusivec4.curios.api.CuriosDataProvider;
  */
 public class ModCuriosDataProvider extends CuriosDataProvider {
 
-    /** 槽位 id：7 个通用饰品栏。 */
-    public static final String RIFT_CHARM_SLOT = "rift_charm";
-
-    /** 槽位数量（design D3.1：玩家最多装备 7 件饰品）。 */
-    public static final int RIFT_CHARM_SLOT_SIZE = 7;
-
     public ModCuriosDataProvider(PackOutput output,
                                  ExistingFileHelper existingFileHelper,
                                  CompletableFuture<HolderLookup.Provider> registries) {
@@ -30,14 +25,14 @@ public class ModCuriosDataProvider extends CuriosDataProvider {
 
     @Override
     public void generate(HolderLookup.Provider provider, ExistingFileHelper existingFileHelper) {
-        createSlot(RIFT_CHARM_SLOT)
-                .size(RIFT_CHARM_SLOT_SIZE)
+        createSlot(CharmSlots.RIFT_CHARM)
+                .size(CharmSlots.RIFT_CHARM_SIZE)
                 .order(200)
                 .icon(new ResourceLocation("curios", "slot/empty_charm_slot"))
                 .addValidator(new ResourceLocation("curios", "tag"));
 
         createEntities("rift_charms")
                 .addPlayer()
-                .addSlots(RIFT_CHARM_SLOT);
+                .addSlots(CharmSlots.RIFT_CHARM);
     }
 }
