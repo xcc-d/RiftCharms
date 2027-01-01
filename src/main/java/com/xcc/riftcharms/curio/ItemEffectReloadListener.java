@@ -44,6 +44,7 @@ public final class ItemEffectReloadListener extends SimpleJsonResourceReloadList
                     .ifPresent(table -> loaded.put(itemId, table));
         }
         ItemEffects.replace(loaded);
+        ItemEffectSync.markDirty();
         RiftCharms.LOGGER.info("Loaded {} item effect table(s)", loaded.size());
     }
 }
