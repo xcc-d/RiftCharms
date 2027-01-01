@@ -81,7 +81,7 @@ public final class SkillPresets {
     }
 
     private static boolean isValidPassives(ServerPlayer player, List<ResourceLocation> ids) {
-        if (ids.size() > PassiveSelection.slotLimit()) {
+        if (ids.size() > PassiveSelection.slotLimit(player)) {
             return false;
         }
         Set<ResourceLocation> seen = new HashSet<>();
@@ -102,7 +102,7 @@ public final class SkillPresets {
     }
 
     private static boolean isValidActives(ServerPlayer player, List<ResourceLocation> ids) {
-        if (ids.size() > ActiveSkillSelection.slotLimit()) {
+        if (ids.size() > ActiveSkillSelection.slotLimit(player)) {
             return false;
         }
         Set<ResourceLocation> seen = new HashSet<>();

@@ -40,6 +40,12 @@ public final class PlayerProgressData extends SavedData {
     private final Map<UUID, List<ResourceLocation>> equippedPassives = new HashMap<>();
     private final Map<UUID, List<ResourceLocation>> equippedActives = new HashMap<>();
     private final Map<UUID, List<SkillPreset>> presets = new HashMap<>();
+    /** 共鸣加值（按标签存储的有符号修正，最终计数仍夹在 0..该标签最高阈值档）。 */
+    private final Map<UUID, Map<ResourceLocation, Integer>> bondBonuses = new HashMap<>();
+    /** 被动栏位上限加值（相对初始栏位的偏移，命令调试与后续局外成长共用）。 */
+    private final Map<UUID, Integer> passiveSlotBonuses = new HashMap<>();
+    /** 主动按键位上限加值（相对初始栏位的偏移）。 */
+    private final Map<UUID, Integer> activeSlotBonuses = new HashMap<>();
 
     public static PlayerProgressData get(MinecraftServer server) {
         return server.overworld().getDataStorage()
@@ -80,6 +86,30 @@ public final class PlayerProgressData extends SavedData {
             }
             data.equippedPassives.put(playerId, readLocations(playerTag.getList("passives", Tag.TAG_STRING)));
             data.equippedActives.put(playerId, readLocations(playerTag.getList("actives", Tag.TAG_STRING)));
+
+            CompoundTag bondTag = playerTag.getCompound("bond_bonus");
+            for (String key : bondTag.getAllKeys()) {
+                if (!bondTag.contains(key, Tag.TAG_INT)) {
+                    continue;
+                }
+                int bonus = bondTag.getInt(key);
+                ResourceLocation tagId = ResourceLocation.tryParse(key);
+                if (tagId != null && bonus != 0) {
+                    data.bondBonuses.computeIfAbsent(playerId, ignored -> new HashMap<>()).put(tagId, bonus);
+                }
+            }
+            if (playerTag.contains("passive_slot_bonus", Tag.TAG_INT)) {
+                int bonus = playerTag.getInt("passive_slot_bonus");
+                if (bonus != 0) {
+                    data.passiveSlotBonuses.put(playerId, bonus);
+                }
+            }
+            if (playerTag.contains("active_slot_bonus", Tag.TAG_INT)) {
+                int bonus = playerTag.getInt("active_slot_bonus");
+                if (bonus != 0) {
+                    data.activeSlotBonuses.put(playerId, bonus);
+                }
+            }
 
             ListTag presetList = playerTag.getList("presets", Tag.TAG_COMPOUND);
             if (!presetList.isEmpty()) {
@@ -144,6 +174,9 @@ public final class PlayerProgressData extends SavedData {
         playerIds.addAll(equippedPassives.keySet());
         playerIds.addAll(equippedActives.keySet());
         playerIds.addAll(presets.keySet());
+        playerIds.addAll(bondBonuses.keySet());
+        playerIds.addAll(passiveSlotBonuses.keySet());
+        playerIds.addAll(activeSlotBonuses.keySet());
 
         ListTag players = new ListTag();
         for (UUID playerId : playerIds) {
@@ -152,6 +185,26 @@ public final class PlayerProgressData extends SavedData {
             Map<ResourceLocation, Integer> points = proficiency.get(playerId);
             if (points != null && !points.isEmpty()) {
                 playerTag.put("proficiency", saveProficiency(points));
+            }
+            Map<ResourceLocation, Integer> bonuses = bondBonuses.get(playerId);
+            if (bonuses != null && !bonuses.isEmpty()) {
+                CompoundTag bondTag = new CompoundTag();
+                bonuses.forEach((tagId, bonus) -> {
+                    if (bonus != 0) {
+                        bondTag.putInt(tagId.toString(), bonus);
+                    }
+                });
+                if (!bondTag.isEmpty()) {
+                    playerTag.put("bond_bonus", bondTag);
+                }
+            }
+            Integer passiveSlotBonus = passiveSlotBonuses.get(playerId);
+            if (passiveSlotBonus != null && passiveSlotBonus != 0) {
+                playerTag.putInt("passive_slot_bonus", passiveSlotBonus);
+            }
+            Integer activeSlotBonus = activeSlotBonuses.get(playerId);
+            if (activeSlotBonus != null && activeSlotBonus != 0) {
+                playerTag.putInt("active_slot_bonus", activeSlotBonus);
             }
             List<ResourceLocation> passives = equippedPassives.get(playerId);
             if (passives != null && !passives.isEmpty()) {
@@ -334,6 +387,87 @@ public final class PlayerProgressData extends SavedData {
             setDirty();
         }
         return removed;
+    }
+
+    public int getBondBonus(UUID playerId, ResourceLocation tagId) {
+        Map<ResourceLocation, Integer> bonuses = bondBonuses.get(playerId);
+        return bonuses == null ? 0 : bonuses.getOrDefault(tagId, 0);
+    }
+
+    public Map<ResourceLocation, Integer> getBondBonuses(UUID playerId) {
+        Map<ResourceLocation, Integer> bonuses = bondBonuses.get(playerId);
+        return bonuses == null ? Map.of() : Map.copyOf(bonuses);
+    }
+
+    /** 设置某标签的共鸣加值；0 表示移除该条记录。 */
+    public void setBondBonus(UUID playerId, ResourceLocation tagId, int bonus) {
+        if (bonus == 0) {
+            Map<ResourceLocation, Integer> existing = bondBonuses.get(playerId);
+            if (existing != null) {
+                existing.remove(tagId);
+                if (existing.isEmpty()) {
+                    bondBonuses.remove(playerId);
+                }
+            }
+        } else {
+            bondBonuses.computeIfAbsent(playerId, ignored -> new HashMap<>()).put(tagId, bonus);
+        }
+        setDirty();
+    }
+
+    /** 清除指定标签（tagId 为 null 时清除全部）的共鸣加值。 */
+    public void clearBondBonuses(UUID playerId, ResourceLocation tagId) {
+        if (tagId == null) {
+            if (bondBonuses.remove(playerId) != null) {
+                setDirty();
+            }
+            return;
+        }
+        Map<ResourceLocation, Integer> existing = bondBonuses.get(playerId);
+        if (existing != null && existing.remove(tagId) != null) {
+            if (existing.isEmpty()) {
+                bondBonuses.remove(playerId);
+            }
+            setDirty();
+        }
+    }
+
+    public int getPassiveSlotBonus(UUID playerId) {
+        return passiveSlotBonuses.getOrDefault(playerId, 0);
+    }
+
+    public void setPassiveSlotBonus(UUID playerId, int bonus) {
+        if (bonus == 0) {
+            passiveSlotBonuses.remove(playerId);
+        } else {
+            passiveSlotBonuses.put(playerId, bonus);
+        }
+        setDirty();
+    }
+
+    public int getActiveSlotBonus(UUID playerId) {
+        return activeSlotBonuses.getOrDefault(playerId, 0);
+    }
+
+    public void setActiveSlotBonus(UUID playerId, int bonus) {
+        if (bonus == 0) {
+            activeSlotBonuses.remove(playerId);
+        } else {
+            activeSlotBonuses.put(playerId, bonus);
+        }
+        setDirty();
+    }
+
+    /** 清空某玩家全部持久化进度（专精、装配、预设、共鸣加值、栏位加值）。 */
+    public void clearPlayer(UUID playerId) {
+        proficiency.remove(playerId);
+        equippedPassives.remove(playerId);
+        equippedActives.remove(playerId);
+        presets.remove(playerId);
+        bondBonuses.remove(playerId);
+        passiveSlotBonuses.remove(playerId);
+        activeSlotBonuses.remove(playerId);
+        setDirty();
     }
 
     private static int maxPresetId(List<SkillPreset> list) {
