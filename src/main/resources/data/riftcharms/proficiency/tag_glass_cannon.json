@@ -1,0 +1,8 @@
+{
+  "low_health_ratio": 0.5,
+  "level_thresholds": [0, 50, 150, 350, 600],
+  "action_points": {
+    "low_health_damage": 1.0,
+    "low_health_kill": 5.0
+  }
+}

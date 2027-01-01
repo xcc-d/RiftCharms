@@ -1,0 +1,13 @@
+{
+  "tag": "riftcharms:tag_berserker",
+  "level": 1,
+  "required_count": 0,
+  "effects": [
+    {
+      "type": "attribute",
+      "attribute": "minecraft:generic.attack_damage",
+      "amount": 0.04,
+      "operation": "multiply_base"
+    }
+  ]
+}
