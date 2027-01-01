@@ -19,7 +19,7 @@
 ```
 com.xcc.riftcharms
 ├── tag/      标签定义、计数 Tracker、阈值判定
-├── affix/    流派公式、分支选择、熟练度
+├── affix/    流派公式、熟练度、被动搭配
 ├── skill/    主动技能、技能槽
 ├── dungeon/  维度、房间生成、门控
 ├── loot/     掉落池、词缀权重
@@ -44,8 +44,8 @@ com.xcc.riftcharms
 1. 饰品物品类**不得持有任何属性字段**；属性逻辑全部在 `tag/` 与 `affix/`
 2. 标签计数逻辑**集中单一 Tracker 类**，禁止在物品类/监听器散落计数代码
 3. 阈值效果通过注册表/数据驱动定义，**禁止 if-else 硬编码具体标签名**
-4. 分支选择、技能解锁条件以数据定义为准，代码只做通用判定
-5. 所有跨局状态（熟练度、收藏、激活分支）必须显式持久化（AttachmentType 或 SavedData），禁止内存缓存
+4. 被动/技能解锁条件以数据定义为准，代码只做通用判定
+5. 所有跨局状态（熟练度、收藏、被动配置）必须显式持久化（AttachmentType 或 SavedData），禁止内存缓存
 6. 维度切换、死亡、饰品穿戴变化时强制重算标签计数，并用定期校验（每 N tick）兜底
 7. 不留死代码；实验性代码合入前清理或明确标注 `// EXP:` 并汇报
 
@@ -60,7 +60,7 @@ com.xcc.riftcharms
 - 多标签通过多个 tag 文件引用同一物品 ID 实现，不引入自定义 JSON 字段
 - 标签强度/组合写在数据驱动文件 `data/<modid>/affix_items/<id>.json`，由 Codec 解析
 - 每标签 2/4/6 档效果定义在 `data/<modid>/tag_thresholds/<tag>.json`；效果用枚举+参数描述（attribute/condition/rule），不写 Java 类名，便于数据包覆盖
-- 玩家可见文本同时维护 `lang/en_us.json` 与 `lang/zh_cn.json`；标签名、流派名、分支名、技能名必须有对应 key，key 与 ID 一致
+- 玩家可见文本同时维护 `lang/en_us.json` 与 `lang/zh_cn.json`；标签名、流派名、被动名、技能名必须有对应 key，key 与 ID 一致
 - 生成数据放 `src/generated/resources/`，手写资源放 `src/main/resources/`
 
 ## C7 提交与分支

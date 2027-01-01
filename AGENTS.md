@@ -5,7 +5,7 @@
 ## 1. 项目速览
 
 - **Rift Charms（裂隙饰品）**：Minecraft 1.20.1 / Forge 47.x / Java 17 的 Roguelike 地牢模组
-- **核心玩法**：独立裂隙地牢 + 纯标签载体饰品（7 栏位、2/4/6 阈值）+ 熟练度驱动的流派分支与主动技能 + 局内临时祝福
+- **核心玩法**：独立裂隙地牢 + 纯标签载体饰品（初始 4 栏位、上限占位 7，2/4/6 阈值）+ 熟练度驱动的被动搭配与少量主动技能 + 局内临时祝福
 - **id**：`mod_id=riftcharms`，包根 `com.xcc.riftcharms`，许可证 MIT
 
 ## 2. 文档索引（必读顺序）
@@ -40,7 +40,7 @@ Windows 用 `gradlew.bat`。环境要求：JDK 17 + Forge 47.x 工具链（具�
 com.xcc.riftcharms
 ├── RiftCharms.java   入口：DeferredRegister（物品、创造标签页）
 ├── tag/      标签定义、计数 Tracker、阈值判定           → design D2/D3
-├── affix/    流派公式、分支选择、熟练度                 → design D4
+├── affix/    流派公式、熟练度、被动搭配                 → design D4
 ├── skill/    主动技能、技能槽                           → design D5
 ├── dungeon/  维度、房间生成、门控、局内流程             → design D6
 ├── loot/     掉落池、词缀权重、重复处理                 → design D7
