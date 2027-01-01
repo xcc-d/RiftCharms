@@ -128,18 +128,19 @@
 
 ## D6 地牢结构与局内流程
 
-### D6.1 独立维度
-- 通过「裂隙钥匙」类物品触发传送（`ServerPlayer.changeDimension()`）
-- 维度定义需要：`dimension/<id>.json`、`dimension_type/<id>.json`、`worldgen/noise_settings/<id>.json`
-- 有限地形：可沿用原版 `floating_islands.json` 的噪声设置改 `default_block`/`default_fluid` 得悬浮岛屿；或用 Jigsaw 在维度内拼装房间
-- 参考：Dimensional Dungeons 已验证「独立维度 + 程序化生成 + 限制建造/破坏」可行
+### D6.1 独立维度与摆房间
+- 通过「裂隙钥匙」类物品右键打开入场界面（选择难度与附近 16 格内队友，上限 4 人，单人/多人共用；每人独立掉落）；钥匙一次性消耗
+- 维度定义：`dimension/rift_dungeon.json` + `dimension_type/rift_dungeon.json`；采用 `minecraft:flat` 空层生成 + `minecraft:the_void` 生物群系，不依赖 Jigsaw
+- 房间模板数据驱动：`data/riftcharms/dungeon_rooms/<id>.json`（尺寸、地板/墙/强调/光源方块、入口/出口/刷怪点/分支门位置），代码按模板摆放方块；后续版本可用更多模板或噪声地形替换
+- 副本定义：`data/riftcharms/dungeons/<id>.json` 描述楼层列表、每层出生表、经验、分支标记、Boss 与掉落池、难度倍率；Boss：`data/riftcharms/bosses/<id>.json`
 
-### D6.2 房间推进与门控
-- 先期路线：Jigsaw 预生成线性路径（3–5 战斗房 + 1 Boss 房），房间之间的门初始锁定
-- 每个房间的怪物打计分板 tag（`room_<n>`）；监听该 tag 下怪物死亡，清空后解除下一扇门锁定
-- 后期扩展：清房后出现 2–3 个门 → 战斗房 / 事件房（羁绊 +1、标签强化）/ 精英房 / 商店房
+### D6.2 楼层推进与分支（6 层爬塔，不做平面迷宫）
+- 默认 6 层：1/3/5 层战斗，2/4 层战斗后可选独立分支，6 层 Boss；清空当前层怪物后出现传送点（磁石标记，站立 12 tick 或右键触发），解锁下一层
+- 2/4 层清房后同时出现「前进」与「分支」传送点：分支是独立房间（不影响主路线），进入分支后踩祭坛接受试炼（正负并存，例如获得力量 I 与虚弱 I，并得到裂隙残晶），或踩中间标记跳过；无论是否接受都返回主路线入口；每局分支只能进入一次
+- 小怪使用原版生物（按楼层配置），数值按难度与队伍人数动态放大（血量、伤害、数量），并装备随楼层提升的武器/护甲（不掉落）
+- 进本不剥离玩家物品；进入本模组地牢后锁定技能配置（被动/主动装配与预设读取均拒绝，主世界/非本模组地牢世界可自由更改）
 
-### D6.3 局内临时祝福（清房后三选一）
+### D6.3 局内临时祝福（后续迭代）
 - 清房后从该房间掉落池抽 3 个本局有效增益，选 1 个；离开地牢清空
 - 只给被动效果，不占技能槽
 - 稀有度分层（已有值）：
@@ -150,6 +151,24 @@
 | 罕见 | 25% | 条件触发 | 击杀后 2 秒移速 +30% |
 | 稀有 | 12% | 规则微调 | 标签计数最低的标签额外 +1 |
 | 传说 | 3% | 强力规则改变 | 本局所有标签阈值判定降低 1 件 |
+
+### D6.4 Boss MVP 与预警走位
+- 首个 Boss 占位实现 `riftcharms:rift_guardian`（原版劫掠兽模型 + Boss 血条 + 名称），数值/技能/掉落均在 JSON 中配置
+- 技能支持 `circle` / `cone` / `line` 三类范围；释放前有预警时间（默认 25–30 tick）并用红色粒子标出范围边界，结束时对仍在范围内的存活玩家结算伤害；玩家可走位躲避
+- 技能按顺序循环，冷却与预警时间在 Boss JSON 中配置；后续可替换为更复杂 AI 或 GeckoLib 模型
+
+### D6.5 掉落与共鸣补缺
+- Boss 击杀后按「该 Boss 对应进度固定掉落池」结算，每人独立：保底物（如裂隙残晶）+ 随机概率饰品；先发放到背包/脚下，再弹窗展示本次获得并确认关闭
+- 小羁绊饰品：不带大流派标签，阈值档位不设 6（支持 2/3、2/4 或 2/3/4），但每件仍带简易专属效果；大流派饰品留待中期 Boss
+- 掉落概率受难度倍率与玩家「幸运」属性修正；若玩家当前某饰品所属共鸣标签计数低于该标签下一档阈值，则该饰品概率额外提高（占位 ×1.5），用于补缺
+
+### D6.6 等级、经验与倒地惩罚
+- 独立副本等级系统（与熟练度无关）：`data/riftcharms/progression/player_levels.json`、`talents/<id>.json`、`talent_milestones/<level>.json`；副本结束时统一发放经验（每层清房累计 + 通关奖励，均乘难度经验倍率）
+- 升到等级里程碑可选择一次性常驻副本 Buff；天赋消耗天赋点按 rank 叠加属性效果，经统一效果运行时生效；支持洗点（重置已分配天赋与里程碑选择并返还已花点数，未来加入洗点药水）
+- 死亡次数衰减：`经验 = 原经验 × (1 - 0.05 × min(d, 4))`，最低保留 80%；主动放弃按死亡处理（死亡次数 +1）
+- 副本内死亡不直接退出：进入约 8 秒倒地（旁观模式观战、不可移动、无敌），队友靠近 3 格内停留 2 秒（40 tick）可提前救起，清房立即复活；全队倒地则团灭退出并施加死亡惩罚
+- 死亡退出/主动放弃惩罚：装备当前耐久减半（至少留 1 点）、返回主世界后生命与饱食度 3–5、缓慢 + 虚弱 60 秒；正常通关不施加惩罚；进入不剥离物品、死亡也不掉落物品
+- 队伍人数动态放大怪物/Boss 血量、伤害与数量（当前占位：血量 +50%/人、伤害 +25%/人、每多 1 人每项怪物 +1 只）；Boss 血量 +60%/人
 
 ## D7 掉落池与重复处理
 
@@ -348,7 +367,7 @@
 - 清房后三选一临时祝福
 
 验证链路：
-进入地牢（装备剥离）→ 清怪（标签计数生效）→ 开门 → 凑够 6 件触发流派根基 → 行为积累熟练度并解锁技能 → 技能页装配被动/主动 → 技能/效果可用 → 击败 Boss → 带出饰品 → 熟练度增长
+进入地牢 → 清怪（标签计数生效、技能配置锁定）→ 传送点推进/分支试炼 → 击败 Boss → 独立掉落弹窗结算 → 带出饰品与残晶 → 副本经验/天赋成长
 
 跑通后再扩展：标签种类、房间主题、词缀系统、局外成长。
 
@@ -379,7 +398,7 @@
 | 层级 | 判定 | 命令 |
 |---|---|---|
 | 玩家级 | 任意玩家，仅作用于自己 | `status`（共鸣/专精/技能/预设概要）；`tagcount`（需 `debugMode`，玩家可查自身） |
-| 管理级 | 权限等级 2 | `tagcount <player>`、`data`、`bond get/add/set/clear`、`proficiency get/add/set/reset`、`skill list/equip/unequip/clear`、`slots <charm\|passive\|active> add/set/reset` |
+| 管理级 | 权限等级 2 | `tagcount <player>`、`data`、`bond get/add/set/clear`、`proficiency get/add/set/reset`、`skill list/equip/unequip/clear`、`slots <charm\|passive\|active> add/set/reset`、`dungeon start [difficulty]/leave`（调试入场不消耗钥匙）、`level get/set/add <player>`、`talent reset/grant <player>` |
 | 调试级 | 权限等级 2 且 `debugMode=true` | `effects [player]`（统一效果运行时与规则门控状态）、`rules [player]`、`state save <player>`（保存当前状态为唯一快照，再次保存覆盖）、`state restore <player> confirm`（回溯到快照）、`state reset <player> confirm`（清空该玩家全部进度数据，不清除快照） |
 
 - 目标 `player` 仅支持在线玩家；`track` / `tag` / `id` 参数补全列表来自已加载的数据表（阈值表、专精表、被动、主动目录），数据包新增条目无需改命令代码
@@ -389,3 +408,15 @@
 - 栏位上限：`slots passive/active` 修改持久化栏位加值（被动上限 0..4，主动按键位 0..3），缩减时从装配列表末尾自动卸下超出的技能并重算效果；`slots charm` 通过 Curios 槽位扩容/缩容调整裂隙饰品栏位（安全范围 1..16，允许调试/奖励超过占位上限 7），缩减时若待移除栏位仍佩戴饰品则拒绝并提示，避免物品丢失
 - 网络/存档：共鸣加值、被动/主动栏位加值随 `PlayerProgressData` 持久化（新增 NBT 字段 `bond_bonus`、`passive_slot_bonus`、`active_slot_bonus`，旧存档缺省为 0）
 - 状态快照：每名玩家仅保留一份快照（`snapshot` NBT 字段），包含专精点数、已装配被动/主动、预设、共鸣加值、被动/主动栏位加值与裂隙饰品栏位数量；回溯时整体替换上述进度并用快照覆盖当前状态，同时把裂隙饰品栏位扩/缩回快照数量（待移除栏位仍佩戴饰品时拒绝回溯，避免丢失物品）；`state reset` 与回溯均不会删除快照本身，因此重置后仍可回溯
+
+## D17 地牢 MVP 数据与网络
+
+- 数据加载器（数据包重载，`data/<namespace>/...`）：
+  - `dungeons/<id>.json`：`recommended_level`、`floors[]`（`type` = `combat`/`boss`、`rooms[]` 模板 id、`branch`、`branch_rooms[]`、`mobs[]` 出生表、`exp_reward`）、`difficulties{id: {mob_health,mob_damage,loot_multiplier,exp_multiplier}}`、`boss`、`boss_loot[]`（`item`、`min`、`max`、`weight`、`chance`、`guaranteed`）、`completion_exp`、`branch_events[]`（暂为占位元数据）
+  - `dungeon_rooms/<id>.json`：`width`、`depth`、`height`、`floor_block`/`wall_block`/`accent_block`/`light_block`、`entry`/`exit`/`branch_portal` 与 `spawn_points[]` 局部坐标
+  - `bosses/<id>.json`：`entity`、`name_key`、`max_health`、`attack_damage`、`armor`、`speed`、`skills[]`（`type` = `circle`/`cone`/`line`、`radius`、`length`、`angle_degrees`、`telegraph_ticks`、`cooldown_ticks`、`damage`）
+  - `progression/player_levels.json`：`max_level`、`talent_points_per_level`、`exp_to_next[]`；`talents/<id>.json`：`name_key`、`max_rank`、`cost_per_rank`、`required_level`、`effects[]`；`talent_milestones/<level>.json`：`level`、`options[]`（`id`、`name_key`、`effects[]`）
+- 进度持久化：`PlayerProgressData` 新增 `rift_level`、`rift_exp`、`talent_points`、`talents`、`milestones` 字段，并纳入状态快照；`SkillEquipResult.LOCKED` 表示地牢内锁定
+- 网络通道：`riftcharms:dungeon` v1（打开入场界面、发送入场难度与成员列表、战利品结算弹窗、主动放弃）；`riftcharms:talent` v1（请求快照、分配天赋/洗点/选择里程碑、快照回发）；角色面板第 4 页签为天赋页
+- 小羁绊 MVP 数据：新增 `tag_swift` / `tag_guard` / `tag_focus` 3 个标签、6 件小羁绊饰品（`charm_windstep`、`charm_nimble_ring`、`charm_ironroot`、`charm_stoneheart`、`charm_clear_mind`、`charm_focus_lens`），每个标签 2–3 档阈值且不设 6 档；新增物品 `rift_key`、`rift_shard`
+- 所有等级经验、天赋数值、Boss 血量/伤害、技能冷却与掉落概率均为占位值（待平衡调整）；首次推荐等级为 1
