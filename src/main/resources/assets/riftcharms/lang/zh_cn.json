@@ -1,3 +1,17 @@
 {
-  "itemGroup.riftcharms": "裂隙饰品"
+  "itemGroup.riftcharms": "裂隙饰品",
+  "item.riftcharms.charm_emberfang": "余烬獠牙",
+  "item.riftcharms.charm_bloodoath": "血誓徽记",
+  "item.riftcharms.charm_ashen_cleaver": "灰烬斩刃",
+  "item.riftcharms.charm_wolfheart": "狼心护符",
+  "item.riftcharms.charm_ruby_rage": "赤怒晶石",
+  "item.riftcharms.charm_bone_totem": "骨图腾",
+  "item.riftcharms.charm_glassheart": "琉璃之心",
+  "item.riftcharms.charm_shatterprism": "碎裂棱镜",
+  "item.riftcharms.charm_fragile_edge": "薄刃徽章",
+  "item.riftcharms.charm_mirror_shard": "镜面残片",
+  "item.riftcharms.charm_icicle_loop": "垂冰指环",
+  "item.riftcharms.charm_hollow_orb": "空心法珠",
+  "curios.identifier.rift_charm": "裂隙饰品",
+  "curios.modifiers.rift_charm": "佩戴于裂隙饰品栏时："
 }

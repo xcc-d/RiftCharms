@@ -37,7 +37,7 @@ com.xcc.riftcharms
 | 流派公式 ID | `<modid>:affix_<name>` | `riftcharms:affix_bloodrage` |
 | 饰品 ID | `<modid>:charm_<name>` | `riftcharms:charm_emberfang` |
 | 房间 tag（计分板） | `room_<n>` | `room_1` |
-| DataGen 类 | `Mod<Type>Provider` | `ModItemTagProvider` |
+| DataGen 类 | `Mod<Type>Provider` | `ModItemTagsProvider` |
 
 ## C4 硬性代码规则（红线）
 
@@ -56,7 +56,7 @@ com.xcc.riftcharms
 
 ## C6 数据与资源规约
 
-- 所有标签 JSON 定义在 `data/<modid>/tags/item/` 下，**由 DataGen 生成，不手写**
+- 所有标签 JSON 定义在 `data/<modid>/tags/items/` 下，**由 DataGen 生成，不手写**
 - 多标签通过多个 tag 文件引用同一物品 ID 实现，不引入自定义 JSON 字段
 - 标签强度/组合写在数据驱动文件 `data/<modid>/affix_items/<id>.json`，由 Codec 解析
 - 每标签 2/4/6 档效果定义在 `data/<modid>/tag_thresholds/<tag>.json`；效果用枚举+参数描述（attribute/condition/rule），不写 Java 类名，便于数据包覆盖

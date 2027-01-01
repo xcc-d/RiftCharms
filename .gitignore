@@ -28,6 +28,9 @@ repo/
 .~lock.*#
 *~
 
+# runData 缓存（生成结果本身入库，缓存不入库）
+src/generated/resources/.cache/
+
 # 本地开发进度与内部协作文档（不纳入版本管理）
 开发进度.md
 开发指南.md
