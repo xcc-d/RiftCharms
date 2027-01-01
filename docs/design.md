@@ -129,7 +129,7 @@
 ## D9 数据驱动定义（草案，schema 变更需人工确认）
 
 ### D9.1 标签 JSON（DataGen 生成）
-- 位置：`data/riftcharms/tags/item/tag_<name>.json`，由 `ModItemTagProvider` 生成，不手写
+- 位置：`data/riftcharms/tags/items/tag_<name>.json`，由 `ModItemTagsProvider` 生成，不手写
 - 多标签通过多个 tag 文件引用同一物品 ID 实现，不引入自定义字段
 - 标签强度（如 berserker:2）不写在 tag JSON 里
 

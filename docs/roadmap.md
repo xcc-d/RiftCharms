@@ -26,12 +26,12 @@
 范围：3 战斗房 + 1 Boss 房；berserker 与 glass_cannon 两个标签；2/4/6 三档；1 个分支选择；1 个主动技能槽；祝福三选一。
 
 ### P0-T01 标签数据与 DataGen
-- 内容：`ModItemTagProvider` 生成 `src/generated/resources/data/riftcharms/tags/item/tag_*.json`；为切片饰品建立 berserker / glass_cannon 标签
+- 内容：`ModItemTagsProvider` 生成 `src/generated/resources/data/riftcharms/tags/items/tag_*.json`；为切片饰品建立 berserker / glass_cannon 标签
 - 依赖：无
 - 验收：`runData` 生成 JSON，标签内物品 ID 正确，无手写 tag 文件
 
 ### P0-T02 Curios 7 栏位接入
-- 内容：注册 7 个通用饰品栏（`curios` 数据文件），饰品物品注册为可佩戴 charm；创造标签页可见
+- 内容：通过 `CuriosDataProvider` 注册 7 个通用饰品栏（`curios:rift_charm` 槽位，size 7）并挂到玩家；饰品实现 `ICurioItem` 并加入 `curios:rift_charm` 物品标签；创造标签页可见
 - 依赖：P0-T01
 - 验收：游戏中可把饰品拖入 7 个栏位，第 8 件无法放入
 
