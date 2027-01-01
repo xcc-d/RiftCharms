@@ -29,7 +29,6 @@ public final class DungeonManager {
     public static final double PARTY_RADIUS = 16.0;
 
     private static final Map<UUID, DungeonSession> BY_PLAYER = new LinkedHashMap<>();
-    private static final Map<UUID, PendingLootPopup> PENDING_LOOT_POPUPS = new LinkedHashMap<>();
     private static final Map<UUID, InviteSession> INVITES_BY_LEADER = new LinkedHashMap<>();
     private static final java.util.Random RANDOM = new java.util.Random();
     private static final long INVITE_TIMEOUT_MS = 15_000L;
@@ -57,45 +56,25 @@ public final class DungeonManager {
         }
     }
 
-    private static final class PendingLootPopup {
-        final List<ItemStack> stacks;
-        int delayTicks;
-
-        PendingLootPopup(List<ItemStack> stacks, int delayTicks) {
-            this.stacks = stacks;
-            this.delayTicks = delayTicks;
-        }
-    }
-
     private DungeonManager() {
     }
 
-    /** 传送回主世界后延迟弹出战利品结算界面，避免维度切换把界面关闭。 */
-    public static void queueLootPopup(ServerPlayer player, List<ItemStack> stacks) {
-        if (player == null || stacks == null || stacks.isEmpty()) {
-            return;
-        }
-        PENDING_LOOT_POPUPS.put(player.getUUID(), new PendingLootPopup(List.copyOf(stacks), 10));
-    }
+    private static final List<String> DIFFICULTY_ORDER = List.of("easy", "normal", "hard");
 
-    private static void tickLootPopups(MinecraftServer server) {
-        if (PENDING_LOOT_POPUPS.isEmpty()) {
-            return;
-        }
-        java.util.Iterator<Map.Entry<UUID, PendingLootPopup>> iterator = PENDING_LOOT_POPUPS.entrySet().iterator();
-        while (iterator.hasNext()) {
-            Map.Entry<UUID, PendingLootPopup> entry = iterator.next();
-            PendingLootPopup popup = entry.getValue();
-            if (popup.delayTicks > 0) {
-                popup.delayTicks--;
-                continue;
+    private static List<String> orderedDifficulties(DungeonCatalog.DungeonDef definition) {
+        List<String> list = new ArrayList<>(definition.difficulties().keySet());
+        list.sort((a, b) -> {
+            int ia = DIFFICULTY_ORDER.indexOf(a);
+            int ib = DIFFICULTY_ORDER.indexOf(b);
+            if (ia < 0) {
+                ia = DIFFICULTY_ORDER.size();
             }
-            ServerPlayer player = server.getPlayerList().getPlayer(entry.getKey());
-            if (player != null) {
-                DungeonNetwork.sendLootResult(player, popup.stacks);
+            if (ib < 0) {
+                ib = DIFFICULTY_ORDER.size();
             }
-            iterator.remove();
-        }
+            return ia != ib ? Integer.compare(ia, ib) : a.compareTo(b);
+        });
+        return list;
     }
 
     public static MinecraftServer server() {
@@ -179,8 +158,7 @@ public final class DungeonManager {
         nearby.sort(java.util.Comparator.comparingDouble(p -> p.distanceToSqr(leader)));
         if (nearby.isEmpty()) {
             // 附近无人：不邀请，直接打开难度选择界面，仍由玩家确认开始
-            List<String> difficulties = new ArrayList<>(definition.difficulties().keySet());
-            difficulties.sort(String::compareTo);
+            List<String> difficulties = orderedDifficulties(definition);
             List<DungeonNetwork.MemberLine> lines = List.of(
                     new DungeonNetwork.MemberLine(leader.getDisplayName().getString(), "leader"));
             DungeonNetwork.sendPartyLobby(leader, definition.id().toString(), definition.recommendedLevel(),
@@ -308,8 +286,7 @@ public final class DungeonManager {
         if (definition == null) {
             return;
         }
-        List<String> difficulties = new ArrayList<>(definition.difficulties().keySet());
-        difficulties.sort(String::compareTo);
+        List<String> difficulties = orderedDifficulties(definition);
         List<DungeonNetwork.MemberLine> lines = new ArrayList<>();
         lines.add(new DungeonNetwork.MemberLine(leader.getDisplayName().getString(), "leader"));
         for (Map.Entry<UUID, InviteStatus> entry : invite.statuses.entrySet()) {
@@ -436,7 +413,8 @@ public final class DungeonManager {
         register(session);
         for (ServerPlayer member : members) {
             member.displayClientMessage(Component.translatable("message.riftcharms.dungeon.enter",
-                    definition.recommendedLevel(), difficultyName, members.size()), false);
+                    definition.recommendedLevel(), Component.translatable("difficulty.riftcharms." + difficultyName),
+                    members.size()), false);
         }
         session.start(server);
         return true;
@@ -457,7 +435,6 @@ public final class DungeonManager {
     public static void tick(MinecraftServer server) {
         lastServer = server;
         tickInvites(server);
-        tickLootPopups(server);
         if (BY_PLAYER.isEmpty()) {
             return;
         }

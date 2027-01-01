@@ -22,6 +22,7 @@ import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.core.registries.Registries;
 import net.minecraft.nbt.CompoundTag;
 import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceKey;
 import net.minecraft.resources.ResourceLocation;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerBossEvent;
@@ -74,6 +75,7 @@ final class DungeonSession {
     final Map<UUID, Integer> portalHold = new HashMap<>();
     private final Map<UUID, DownedState> downed = new LinkedHashMap<>();
     private final Map<UUID, GameType> entryGameModes = new LinkedHashMap<>();
+    private final Map<UUID, ExitPoint> exitPoints = new LinkedHashMap<>();
     private final Map<UUID, ReviveChannel> reviveChannels = new HashMap<>();
     private final Set<UUID> branchDecisionPending = new java.util.HashSet<>();
     private final Set<UUID> mobUuids = new LinkedHashSet<>();
@@ -104,7 +106,6 @@ final class DungeonSession {
     private ServerBossEvent bossBar;
     private int bossSkillIndex;
     private long nextBossAttackTick;
-    private final Map<UUID, List<ItemStack>> pendingBossLoot = new LinkedHashMap<>();
     private long bossExitDeadlineTick = -1;
     private long lastBossCountdownSecond = -1;
     private long telegraphEndTick;
@@ -120,6 +121,9 @@ final class DungeonSession {
     private record ReviveChannel(UUID helperId, int ticks, Vec3 lastPos) {
     }
 
+    private record ExitPoint(ResourceKey<Level> dimension, double x, double y, double z, float yaw, float pitch) {
+    }
+
     DungeonSession(DungeonCatalog.DungeonDef definition, String difficultyName,
                    DungeonCatalog.DifficultyDef difficulty, List<ServerPlayer> players, int arenaIndex) {
         this.definition = definition;
@@ -131,6 +135,8 @@ final class DungeonSession {
         for (ServerPlayer player : players) {
             members.add(player.getUUID());
             deaths.put(player.getUUID(), 0);
+            exitPoints.put(player.getUUID(), new ExitPoint(player.level().dimension(),
+                    player.getX(), player.getY(), player.getZ(), player.getYRot(), player.getXRot()));
             entryGameModes.put(player.getUUID(), player.gameMode.getGameModeForPlayer());
             // 地牢内统一冒险模式：禁止挖掘/放置方块（另由 DungeonEvents 兜底防爆/防流）
             player.setGameMode(GameType.ADVENTURE);
@@ -655,9 +661,15 @@ final class DungeonSession {
         totalExp += (int) Math.round(definition.completionExp() * difficulty.expMultiplier());
         floorCleared = true;
         reviveAllDowned(server);
-        // 每人独立结算战利品：先记入待领取，离开副本时再入包并弹窗展示
+        // 每人独立结算战利品：Boss 倒地当场入包并弹窗展示，不强制退出
         for (ServerPlayer member : onlineMembers(server)) {
-            pendingBossLoot.put(member.getUUID(), rollBossLoot(member));
+            List<ItemStack> loot = rollBossLoot(member);
+            for (ItemStack stack : loot) {
+                giveOrDrop(member, stack);
+            }
+            if (!loot.isEmpty()) {
+                DungeonNetwork.sendLootResult(member, loot);
+            }
         }
         ServerLevel level = server.getLevel(DungeonManager.RIFT_DIMENSION);
         if (level != null && exitPoint != null) {
@@ -666,17 +678,6 @@ final class DungeonSession {
             lastBossCountdownSecond = -1;
         }
         broadcast(Component.translatable("message.riftcharms.dungeon.boss_defeated"));
-    }
-
-    private List<ItemStack> claimBossLoot(ServerPlayer member) {
-        List<ItemStack> loot = pendingBossLoot.remove(member.getUUID());
-        if (loot == null || loot.isEmpty()) {
-            return List.of();
-        }
-        for (ItemStack stack : loot) {
-            giveOrDrop(member, stack);
-        }
-        return loot;
     }
 
     private void removeBossBar(MinecraftServer server) {
@@ -1122,15 +1123,10 @@ final class DungeonSession {
                 }
             }
             clearBranchEffects(player);
-            List<ItemStack> loot = claimBossLoot(player);
             if (!cleared || deathExit) {
                 applyDeathPenalty(player);
             }
             teleportOut(server, player);
-            if (!loot.isEmpty()) {
-                // 延迟到传送完成后弹出结算界面，避免被维度切换关闭
-                DungeonManager.queueLootPopup(player, loot);
-            }
         }
         DungeonManager.unregister(this);
     }
@@ -1177,13 +1173,10 @@ final class DungeonSession {
         if (player != null && state != null) {
             player.setInvulnerable(state.wasInvulnerable());
             player.setGameMode(state.originalGameMode() == null ? GameType.SURVIVAL : state.originalGameMode());
-            List<ItemStack> loot = claimBossLoot(player);
             teleportOut(server, player);
-            if (!loot.isEmpty()) {
-                DungeonManager.queueLootPopup(player, loot);
-            }
         } else if (player != null) {
             GameType original = entryGameModes.remove(playerId);
+            exitPoints.remove(playerId);
             if (original != null) {
                 player.setGameMode(original);
             }
@@ -1204,6 +1197,15 @@ final class DungeonSession {
         GameType original = entryGameModes.remove(player.getUUID());
         if (original != null) {
             player.setGameMode(original);
+        }
+        ExitPoint exit = exitPoints.remove(player.getUUID());
+        if (exit != null) {
+            ServerLevel target = server.getLevel(exit.dimension());
+            if (target == null) {
+                target = server.overworld();
+            }
+            player.teleportTo(target, exit.x(), exit.y(), exit.z(), exit.yaw(), exit.pitch());
+            return;
         }
         ServerLevel overworld = server.overworld();
         BlockPos spawn = overworld.getSharedSpawnPos();
