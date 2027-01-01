@@ -129,7 +129,7 @@
 ## D6 地牢结构与局内流程
 
 ### D6.1 独立维度与摆房间
-- 通过「裂隙钥匙」类物品右键打开入场界面（选择难度与附近 16 格内队友，上限 4 人，单人/多人共用；每人独立掉落）；钥匙一次性消耗
+- 通过「裂隙钥匙」类物品右键发起组队：扫描附近 16 格内玩家（不含已在副本/已有邀请者，最多 3 人）；附近无人时直接以普通难度单人进入并消耗钥匙；有附近玩家时自动发出邀请（15 秒内准备，超时/未准备与拒绝视为同一类、不计入队伍），被邀请者弹窗选择「准备 / 拒绝」，发起者在队伍界面查看状态、选择难度并点击「开始」，只带已准备者（无人准备也可单人开始）；钥匙仅在确认开始时消耗，取消不消耗
 - 维度定义：`dimension/rift_dungeon.json` + `dimension_type/rift_dungeon.json`；采用 `minecraft:flat` 空层生成 + `minecraft:the_void` 生物群系，不依赖 Jigsaw
 - 房间模板数据驱动：`data/riftcharms/dungeon_rooms/<id>.json`（尺寸、地板/墙/强调/光源方块、入口/出口/刷怪点/分支门位置），代码按模板摆放方块；后续版本可用更多模板或噪声地形替换
 - 副本定义：`data/riftcharms/dungeons/<id>.json` 描述楼层列表、每层出生表、经验、分支标记、Boss 与掉落池、难度倍率；Boss：`data/riftcharms/bosses/<id>.json`
@@ -160,13 +160,13 @@
 ### D6.5 掉落与共鸣补缺
 - Boss 击杀后按「该 Boss 对应进度固定掉落池」结算，每人独立：保底物（如裂隙残晶）+ 随机概率饰品；先发放到背包/脚下，再弹窗展示本次获得并确认关闭
 - 小羁绊饰品：不带大流派标签，阈值档位不设 6（支持 2/3、2/4 或 2/3/4），但每件仍带简易专属效果；大流派饰品留待中期 Boss
-- 掉落概率受难度倍率与玩家「幸运」属性修正；若玩家当前某饰品所属共鸣标签计数低于该标签下一档阈值，则该饰品概率额外提高（占位 ×1.5），用于补缺
+- 掉落概率受难度倍率与玩家「幸运」属性修正；若玩家当前某共鸣标签计数低于该标签下一档阈值（例如 4/6 时缺的饰品），则**未佩戴的**该共鸣饰品概率额外 ×1.5，且缺共鸣饰品仍继续受难度倍率与幸运影响（最终概率封顶 100%）
 
 ### D6.6 等级、经验与倒地惩罚
 - 独立副本等级系统（与熟练度无关）：`data/riftcharms/progression/player_levels.json`、`talents/<id>.json`、`talent_milestones/<level>.json`；副本结束时统一发放经验（每层清房累计 + 通关奖励，均乘难度经验倍率）
 - 升到等级里程碑可选择一次性常驻副本 Buff；天赋消耗天赋点按 rank 叠加属性效果，经统一效果运行时生效；支持洗点（重置已分配天赋与里程碑选择并返还已花点数，未来加入洗点药水）
 - 死亡次数衰减：`经验 = 原经验 × (1 - 0.05 × min(d, 4))`，最低保留 80%；主动放弃按死亡处理（死亡次数 +1）
-- 副本内死亡不直接退出：进入约 8 秒倒地（旁观模式观战、不可移动、无敌），队友靠近 3 格内停留 2 秒（40 tick）可提前救起，清房立即复活；全队倒地则团灭退出并施加死亡惩罚
+- 副本内死亡不直接退出：进入倒地观战（旁观模式、不可移动、无敌）；队友靠近 3 格内按住潜行（Shift）且保持不动交互满 8 秒（160 tick）可救起（中途移动/松开潜行则重新读条），清房立即复活倒地者；若无队友交互则一直等待到房间清空；全队存活成员归零则团灭退出并施加死亡惩罚
 - 死亡退出/主动放弃惩罚：装备当前耐久减半（至少留 1 点）、返回主世界后生命与饱食度 3–5、缓慢 + 虚弱 60 秒；正常通关不施加惩罚；进入不剥离物品、死亡也不掉落物品
 - 队伍人数动态放大怪物/Boss 血量、伤害与数量（当前占位：血量 +50%/人、伤害 +25%/人、每多 1 人每项怪物 +1 只）；Boss 血量 +60%/人
 
@@ -417,6 +417,6 @@
   - `bosses/<id>.json`：`entity`、`name_key`、`max_health`、`attack_damage`、`armor`、`speed`、`skills[]`（`type` = `circle`/`cone`/`line`、`radius`、`length`、`angle_degrees`、`telegraph_ticks`、`cooldown_ticks`、`damage`）
   - `progression/player_levels.json`：`max_level`、`talent_points_per_level`、`exp_to_next[]`；`talents/<id>.json`：`name_key`、`max_rank`、`cost_per_rank`、`required_level`、`effects[]`；`talent_milestones/<level>.json`：`level`、`options[]`（`id`、`name_key`、`effects[]`）
 - 进度持久化：`PlayerProgressData` 新增 `rift_level`、`rift_exp`、`talent_points`、`talents`、`milestones` 字段，并纳入状态快照；`SkillEquipResult.LOCKED` 表示地牢内锁定
-- 网络通道：`riftcharms:dungeon` v1（打开入场界面、发送入场难度与成员列表、战利品结算弹窗、主动放弃）；`riftcharms:talent` v1（请求快照、分配天赋/洗点/选择里程碑、快照回发）；角色面板第 4 页签为天赋页
+- 网络通道：`riftcharms:dungeon` v2（发起者队伍界面快照含难度/倒计时/成员状态、被邀请者准备/拒绝弹窗、确认开始入场、取消邀请、战利品结算弹窗、主动放弃）；`riftcharms:talent` v1（请求快照、分配天赋/洗点/选择里程碑、快照回发）；角色面板第 4 页签为天赋页
 - 小羁绊 MVP 数据：新增 `tag_swift` / `tag_guard` / `tag_focus` 3 个标签、6 件小羁绊饰品（`charm_windstep`、`charm_nimble_ring`、`charm_ironroot`、`charm_stoneheart`、`charm_clear_mind`、`charm_focus_lens`），每个标签 2–3 档阈值且不设 6 档；新增物品 `rift_key`、`rift_shard`
 - 所有等级经验、天赋数值、Boss 血量/伤害、技能冷却与掉落概率均为占位值（待平衡调整）；首次推荐等级为 1
