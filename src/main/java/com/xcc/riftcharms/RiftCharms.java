@@ -50,6 +50,7 @@ public class RiftCharms {
         ModCharmItems.init();
         com.xcc.riftcharms.dungeon.ModDungeonItems.init();
         ITEMS.register(modBus);
+        com.xcc.riftcharms.dungeon.ModDungeonBlocks.BLOCKS.register(modBus);
         CREATIVE_TABS.register(modBus);
         modBus.addListener(this::addCreativeTabContents);
         com.xcc.riftcharms.tag.TagRuleSync.register();

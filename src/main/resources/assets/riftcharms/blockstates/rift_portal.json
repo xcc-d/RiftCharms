@@ -1,0 +1,6 @@
+{
+  "variants": {
+    "axis=x": { "model": "riftcharms:block/rift_portal" },
+    "axis=z": { "model": "riftcharms:block/rift_portal", "y": 90 }
+  }
+}

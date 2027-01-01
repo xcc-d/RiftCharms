@@ -320,7 +320,7 @@ final class DungeonSession {
         return pos;
     }
 
-    /** 生成 4x5 黑曜石框架、2x3 地狱门方块传送门；返回门内左下角锚点。仅供本模组地牢自定义传送使用。 */
+    /** 生成 4x5 黑曜石框架、2x3 自定义裂隙传送门方块（模型贴图复用原版地狱门）；返回门内左下角锚点。 */
     private BlockPos buildPortal(ServerLevel level, Vec3 point) {
         BlockPos anchor = new BlockPos((int) Math.floor(point.x), originY + 1, (int) Math.floor(point.z));
         for (int dx = -1; dx <= 2; dx++) {
@@ -333,7 +333,8 @@ final class DungeonSession {
         }
         for (int dx = 0; dx <= 1; dx++) {
             for (int dy = 0; dy <= 2; dy++) {
-                level.setBlockAndUpdate(anchor.offset(dx, dy, 0), Blocks.NETHER_PORTAL.defaultBlockState());
+                level.setBlockAndUpdate(anchor.offset(dx, dy, 0),
+                        ModDungeonBlocks.RIFT_PORTAL.get().defaultBlockState());
             }
         }
         return anchor;
@@ -826,12 +827,12 @@ final class DungeonSession {
             return;
         }
         if (exitPoint != null && (exitMarker == null
-                || !level.getBlockState(exitMarker).is(Blocks.NETHER_PORTAL))) {
+                || !level.getBlockState(exitMarker).is(ModDungeonBlocks.RIFT_PORTAL.get()))) {
             exitMarker = buildPortal(level, exitPoint);
         }
         if (floor.branch() && branchPortalPoint != null && branchUsedFloor != floorIndex
                 && (branchMarker == null
-                || !level.getBlockState(branchMarker).is(Blocks.NETHER_PORTAL))) {
+                || !level.getBlockState(branchMarker).is(ModDungeonBlocks.RIFT_PORTAL.get()))) {
             branchMarker = buildPortal(level, branchPortalPoint);
         }
     }
