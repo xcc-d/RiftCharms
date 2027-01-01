@@ -40,24 +40,6 @@ public final class ProficiencyManager {
         return Math.min(Math.max(0, stored), table.maxThreshold());
     }
 
-    /** 所有熟练度轨道当前等级之和（天赋树节点门槛使用，初始为 7 条轨道各 Lv.1）。 */
-    public static int totalLevel(ServerPlayer player) {
-        int total = 0;
-        for (ResourceLocation trackId : ProficiencyTables.tables().keySet()) {
-            total += getLevel(player, trackId);
-        }
-        return total;
-    }
-
-    /** 所有熟练度轨道满级时的等级之和（用于面板显示上限）。 */
-    public static int maxTotalLevel() {
-        int total = 0;
-        for (ProficiencyTable table : ProficiencyTables.tables().values()) {
-            total += table.maxLevel();
-        }
-        return total;
-    }
-
     /** 登录时将旧存档超出当前满级阈值的点数收敛到上限（并将负数归零）。 */
     public static void clampAll(ServerPlayer player) {
         MinecraftServer server = player.getServer();

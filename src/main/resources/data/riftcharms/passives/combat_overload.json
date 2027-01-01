@@ -1,6 +1,7 @@
 {
   "proficiency": "riftcharms:combat",
   "level": 2,
+  "required_rift_level": 2,
   "effects": [
     {
       "type": "attribute",

@@ -43,7 +43,13 @@ public final class ActiveSkillSelection {
     }
 
     public static boolean isUnlocked(ServerPlayer player, ActiveSkillDefinition definition) {
-        return ProficiencyManager.getLevel(player, definition.proficiency()) >= definition.level();
+        if (ProficiencyManager.getLevel(player, definition.proficiency()) < definition.level()) {
+            return false;
+        }
+        MinecraftServer server = player.getServer();
+        int riftLevel = server == null ? 1
+                : PlayerProgressData.get(server).getRiftLevel(player.getUUID());
+        return riftLevel >= definition.requiredRiftLevel();
     }
 
     public static boolean isEquipped(ServerPlayer player, ResourceLocation skillId) {

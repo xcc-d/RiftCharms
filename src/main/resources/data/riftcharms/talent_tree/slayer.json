@@ -5,8 +5,6 @@
   "name_key": "milestone.riftcharms.slayer",
   "description_key": "talent.riftcharms.tree.slayer.desc",
   "cost": 1,
-  "required_level": 10,
-  "required_mastery": 27,
   "exclusive_group": "milestone_10",
   "connections": [
     "power_4"

@@ -1,6 +1,7 @@
 {
   "proficiency": "riftcharms:eating",
   "level": 1,
+  "required_rift_level": 1,
   "effects": [
     {
       "type": "attribute",

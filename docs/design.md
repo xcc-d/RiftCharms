@@ -15,8 +15,8 @@
 | 羁绊阈值 | 每标签 2 / 4 / 6 三档，达到即生效对应档位效果 |
 | 流派（affix 域） | 围绕某标签的羁绊主题与饰品主题；熟练度不再绑定流派 |
 | 熟练度进度条 | 按行为分类的独立整数经验条（奔跑、战斗、受伤、进食、挖矿、农耕、建造等），跨局累积；满级后经验不再增长；各条等级用于解锁技能 |
-| 被动（passive） | 由对应熟练度进度条等级解锁的构筑选择项，装配在被动栏位后生效；同一熟练度等级全局最多生效 1 个 |
-| 主动（active） | 由对应熟练度进度条等级解锁、装配在主动按键位的技能；当前阶段为定义/解锁/装配/预设占位，按键释放与效果执行待后续接入 |
+| 被动（passive） | 由对应熟练度进度条等级与副本等级共同解锁的构筑选择项，装配在被动栏位后生效；同一熟练度等级全局最多生效 1 个 |
+| 主动（active） | 由对应熟练度进度条等级与副本等级共同解锁、装配在主动按键位的技能；当前阶段为定义/解锁/装配/预设占位，按键释放与效果执行待后续接入 |
 | 技能页 | 角色信息面板中的技能管理页：左侧 2/3 最左列为熟练度类型按钮、中间显示选中类型的技能列表，右侧 1/3 技能栏与预设入口 |
 | 预设 | 玩家可保存多个命名技能预设（同名互相覆盖，保留原 ID 与排序位置，仅更新配装）；界面提供保存按钮与预设列表（按字符顺序模糊搜索、删除、点击读取并替换当前装配） |
 | 被动栏位 | 玩家可装配被动的栏位上限（初始少量，局外奖励逐步解锁，有上限） |
@@ -90,7 +90,7 @@
 
 ### D4.2 熟练度解锁与技能搭配（已确认方向）
 - 熟练度按累计整数点数达到 `level_thresholds` 升级（索引 0 对应 Lv.1）；满级后进度条显示已满级且点数停在上限
-- 被动与主动技能均由各自 `proficiency` 进度条等级解锁（`level` 为解锁所需等级），不要求标签件数
+- 被动与主动技能由各自 `proficiency` 进度条等级与副本等级共同驱动解锁（`level` 为专精解锁等级，`required_rift_level` 为副本等级门槛，两者同时达标才解锁），不要求标签件数；当前 `required_rift_level` 占位与 `level` 同值（待平衡调整）
 - **取消流派分支选择与流派激活槽**，不再弹出二选一/三选一分支卡片
 - 玩家在技能页自由搭配已解锁被动/主动；承受「栏位有限 + 同一熟练度等级全局最多生效 1 个」的取舍
 - 被动/主动配置在主世界及非本模组地牢的世界可自由更改并生效；**进入本模组地牢后锁定**（地牢维度落地时接入）
@@ -120,7 +120,7 @@
 - 技能页左侧列表通过熟练度类型按钮切换分类，中间仅展示当前选中类型的技能并按等级从上到下排序；被动/主动带有明确类型标记与解锁/装配状态；被动行显示效果说明，主动行显示冷却与描述；悬停技能行或已装配技能槽显示完整提示（状态、解锁条件、全部效果/冷却与描述）
 
 ### D5.3 主动技能与自动/阈值触发
-- 主动技能由对应熟练度进度条等级解锁，绑定少量快捷按键位，不占被动栏位；只受主动按键位上限约束，不做同级唯一
+- 主动技能由对应熟练度进度条等级与副本等级共同驱动解锁，绑定少量快捷按键位，不占被动栏位；只受主动按键位上限约束，不做同级唯一
 - 主动技能数据字段见 D9.8；当前阶段实现数据定义、解锁、装配与预设，**按键释放、冷却计时与具体效果执行待后续接入**
 - 自动/阈值触发由数据驱动，通过 `condition` 触发器或 `rule` 生效；后续按需扩展触发类型
 - 配置在原世界及非本模组地牢的世界自由更改并生效；进入本模组地牢时锁定
@@ -165,7 +165,7 @@
 
 ### D6.6 等级、经验与倒地惩罚
 - 独立副本等级系统（与熟练度无关）：`data/riftcharms/progression/player_levels.json`；副本结束时统一发放经验（每层清房累计 + 通关奖励，均乘难度经验倍率）
-- 天赋树（PoE 式节点树，数据目录 `data/riftcharms/talent_tree/<node>.json`）：节点字段 `name_key`、`description_key`、`x`、`y`、`kind`（`start`/`minor`/`notable`/`keystone`）、`cost`、`required_level`（地牢等级）、`required_mastery`（专精总等级 = 7 条熟练度等级之和）、`exclusive_group`、`connections`、`effects`；`start` 节点自动点亮，其余节点需要与已点亮节点相邻、地牢等级与专精总等级达标且天赋点足够，经统一效果运行时生效
+- 天赋树（PoE 式节点树，数据目录 `data/riftcharms/talent_tree/<node>.json`）：节点字段 `name_key`、`description_key`、`x`、`y`、`kind`（`start`/`minor`/`notable`/`keystone`）、`cost`、`exclusive_group`、`connections`、`effects`；`start` 节点自动点亮，其余节点仅要求与已点亮节点相邻、天赋点足够且不与其他已点亮节点同属一个互斥组，经统一效果运行时生效
 - 旧版 5/10 级里程碑三选一 Buff 并入天赋树作为 `keystone` 节点，并用 `exclusive_group` 保持同里程碑只能选择一个；支持洗点（全额返还已花天赋点，未来加入洗点药水）
 - 旧存档迁移：加载/首次访问时清空非天赋树节点（旧版 `vitality`/`power`/`fortune` 与旧版里程碑选择），按旧版 1 点/级全额返还天赋点，随后按新树重新分配
 - 死亡次数衰减：`经验 = 原经验 × (1 - 0.05 × min(d, 4))`，最低保留 80%；主动放弃按死亡处理（死亡次数 +1）
@@ -279,7 +279,8 @@
 - 文件路径中的 `<namespace>:<id>` 为被动 ID（例如 `data/riftcharms/passives/combat_fury.json` 对应 `riftcharms:combat_fury`）
 - 字段：
   - `proficiency`：解锁所需熟练度进度条 ID
-  - `level`：解锁所需等级（1–100），同时作为「同一熟练度等级全局最多生效 1 个」的互斥档位
+  - `level`：解锁所需专精等级（1–100），同时作为「同一熟练度等级全局最多生效 1 个」的互斥档位
+  - `required_rift_level`：解锁所需副本等级（1–100，可省略默认 1；当前数据占位与 `level` 同值，待平衡调整）
   - `effects`：复用 D9.3 的 `ThresholdEffect` 数组
 - 示例：
 
@@ -287,20 +288,22 @@
 {
   "proficiency": "riftcharms:combat",
   "level": 1,
+  "required_rift_level": 1,
   "effects": [
     { "type": "attribute", "attribute": "minecraft:generic.attack_damage", "amount": 0.04, "operation": "multiply_base" }
   ]
 }
 ```
 
-- 生效规则：被动已装配且对应进度条达到 `level` 时才进入统一效果运行时（不再有标签件数门槛）；效果由当前装配状态派生，不持久化，卸下/死亡/退出/重载后重算清理
+- 生效规则：被动已装配、对应进度条达到 `level` 且副本等级达到 `required_rift_level` 时才进入统一效果运行时（不再有标签件数门槛）；效果由当前装配状态派生，不持久化，卸下/死亡/退出/重载后重算清理
 - 当前已配置 6 条切片占位被动（combat 3 条、movement / endurance / eating 各 1 条，mining 暂无），数值均为占位，待平衡调整；界面名称 key 为 `skill.riftcharms.<id>`
 
 ### D9.8 主动技能表：`data/<namespace>/active_skills/<id>.json`
 - 文件路径中的 `<namespace>:<id>` 为主动技能 ID
 - 字段：
   - `proficiency`：解锁所需熟练度进度条 ID
-  - `level`：解锁所需等级（1–100）
+  - `level`：解锁所需专精等级（1–100）
+  - `required_rift_level`：解锁所需副本等级（1–100，可省略默认 1；当前数据占位与 `level` 同值，待平衡调整）
   - `cooldown_ticks`：冷却 tick 数（0–72000；界面按秒显示）
 - 示例：
 
@@ -308,6 +311,7 @@
 {
   "proficiency": "riftcharms:combat",
   "level": 1,
+  "required_rift_level": 1,
   "cooldown_ticks": 200
 }
 ```
@@ -381,7 +385,7 @@
 - 羁绊页：客户端向服务端请求当前角色快照；仅展示计数 > 0 的羁绊，显示当前计数、各阈值档达成状态（达成/未达成）与阈值效果说明；数据结构由 `TagTracker` / `TagThresholds` 生成
 - 熟练度页：只展示各条行为进度条（名称、当前等级/最大等级、当前整数点数、下一级阈值或已满级、进度条）；不显示被动列表；满级后经验固定在上限
 - 技能页：左侧 2/3 最左列为熟练度类型按钮（按条目展示类型名称与选中高亮，点击切换类型并回到列表顶部；类型多于可用高度时支持滚轮滚动），中间显示当前类型标题（类型名与当前等级/最大等级）及该类型下的被动/主动技能；被动与主动分别按等级从低到高（从上到下）排列；每行明确标出 `[被动]` / `[主动]` 类型标记、等级、解锁状态（未解锁/可装配/已装配）、被动效果说明或主动冷却与描述；默认选中首个有技能的类型
-- 技能页提示：鼠标悬停左侧技能行或右侧已装配技能槽时显示完整提示框，包含名称、类型、等级、状态、解锁条件（对应熟练度类型与等级）、被动全部效果列表或主动冷却与描述
+- 技能页提示：鼠标悬停左侧技能行或右侧已装配技能槽时显示完整提示框，包含名称、类型、等级、状态、解锁条件（对应熟练度类型与等级、副本等级门槛）、被动全部效果列表或主动冷却与描述
 - 技能页交互：左侧已解锁行支持点击（按下松开无移动）切换装配，或拖拽到右侧技能栏面板切换装配；点击右侧已装配技能卸下；拖拽未解锁行或松开在右侧面板外不生效；技能列表支持滚轮滚动；右侧面板高亮拖拽悬停
 - 技能页预设：右侧技能栏底部提供「保存」与「预设列表」两个按钮；点击「保存」打开命名对话框（默认名称由当前已装配技能名拼接，可修改）；点击「预设列表」打开独占内容区的已保存预设列表（不透明背景，打开期间不渲染技能页，避免与技能列表重叠），顶部提供搜索栏，按字符顺序做子序列匹配（字符保持顺序、可不连续，如查询 `ab` 匹配 `ab`、`axxb`、`xxab`，大小写不敏感），每条预设显示名称与装配摘要、提供「删除」按钮；点击预设行由服务端校验解锁、栏位与同级唯一后整体替换当前装配并重算效果，删除立即从列表移除
 - 关闭方式：`Esc`、再次按面板快捷键、按背包键（默认 `E`）；弹窗打开时 `Esc` 先关闭弹窗，`Enter` 确认保存，`Ctrl+V` 粘贴
@@ -418,8 +422,8 @@
   - `dungeons/<id>.json`：`recommended_level`、`floors[]`（`type` = `combat`/`boss`、`rooms[]` 模板 id、`branch`、`branch_rooms[]`、`mobs[]` 出生表、`exp_reward`）、`difficulties{id: {mob_health,mob_damage,loot_multiplier,exp_multiplier}}`、`boss`、`boss_loot[]`（`item`、`min`、`max`、`weight`、`chance`、`guaranteed`）、`completion_exp`、`branch_events[]`（暂为占位元数据）
   - `dungeon_rooms/<id>.json`：`width`、`depth`、`height`、`floor_block`/`wall_block`/`accent_block`/`light_block`、`entry`/`exit`/`branch_portal` 与 `spawn_points[]` 局部坐标
   - `bosses/<id>.json`：`entity`、`name_key`、`max_health`、`attack_damage`、`armor`、`speed`、`skills[]`（`type` = `circle`/`cone`/`line`、`radius`、`length`、`angle_degrees`、`telegraph_ticks`、`cooldown_ticks`、`damage`）
-  - `progression/player_levels.json`：`max_level`、`talent_points_per_level`、`exp_to_next[]`；`talent_tree/<node>.json`：`name_key`、`description_key`、`x`、`y`、`kind`（`start`/`minor`/`notable`/`keystone`）、`cost`、`required_level`、`required_mastery`、`exclusive_group`、`connections[]`、`effects[]`（首版 25 个节点，属性数值与门槛均为占位值）
+  - `progression/player_levels.json`：`max_level`、`talent_points_per_level`、`exp_to_next[]`；`talent_tree/<node>.json`：`name_key`、`description_key`、`x`、`y`、`kind`（`start`/`minor`/`notable`/`keystone`）、`cost`、`exclusive_group`、`connections[]`、`effects[]`（首版 25 个节点，属性数值均为占位值）
 - 进度持久化：`PlayerProgressData` 新增 `rift_level`、`rift_exp`、`talent_points`、`talents`（节点 id -> 1）字段，并纳入状态快照；旧版里程碑字段不再写入；`SkillEquipResult.LOCKED` 表示地牢内锁定
-- 网络通道：`riftcharms:dungeon` v4（发起者队伍界面快照含难度/倒计时/成员状态、被邀请者准备/拒绝弹窗、确认开始入场、取消邀请、分支试炼选择与响应、Boss 范围预警同步、战利品结算弹窗、主动放弃）；`riftcharms:talent` v2（请求快照、点亮节点/洗点、快照回发含节点坐标/类型/连线/门槛/已点亮/可点亮与专精总等级，服务端统一通过 `SnapshotMessage` 回包）；角色面板第 4 页签为可平移缩放的天赋树画布（滚轮缩放、拖拽平移、点击节点加点、悬停提示）
+- 网络通道：`riftcharms:dungeon` v4（发起者队伍界面快照含难度/倒计时/成员状态、被邀请者准备/拒绝弹窗、确认开始入场、取消邀请、分支试炼选择与响应、Boss 范围预警同步、战利品结算弹窗、主动放弃）；`riftcharms:talent` v3（请求快照、点亮节点/洗点、快照回发含节点坐标/类型/连线/已点亮/可点亮，服务端统一通过 `SnapshotMessage` 回包）；角色面板第 4 页签为可平移缩放的天赋树画布（滚轮缩放、拖拽平移、点击节点加点、悬停提示）
 - 小羁绊 MVP 数据：新增 `tag_swift` / `tag_guard` / `tag_focus` 3 个标签、6 件小羁绊饰品（`charm_windstep`、`charm_nimble_ring`、`charm_ironroot`、`charm_stoneheart`、`charm_clear_mind`、`charm_focus_lens`），每个标签 2–3 档阈值且不设 6 档；新增物品 `rift_key`、`rift_shard`
 - 所有等级经验、天赋数值、Boss 血量/伤害、技能冷却与掉落概率均为占位值（待平衡调整）；首次推荐等级为 1

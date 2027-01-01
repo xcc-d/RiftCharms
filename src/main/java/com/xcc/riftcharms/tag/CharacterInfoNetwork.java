@@ -42,7 +42,7 @@ import net.minecraftforge.network.simple.SimpleChannel;
  */
 public final class CharacterInfoNetwork {
 
-    private static final String PROTOCOL_VERSION = "4";
+    private static final String PROTOCOL_VERSION = "5";
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(RiftCharms.MODID, "character_info"),
             () -> PROTOCOL_VERSION, PROTOCOL_VERSION::equals, PROTOCOL_VERSION::equals);
@@ -60,12 +60,13 @@ public final class CharacterInfoNetwork {
                               int nextThreshold, int levelFloor) {
     }
 
-    public record PassiveLine(String id, String proficiency, int level, boolean unlocked, boolean equipped,
+    public record PassiveLine(String id, String proficiency, int level, int requiredRiftLevel,
+                              boolean unlocked, boolean equipped,
                               boolean active, List<String> effectJson) {
     }
 
-    public record ActiveSkillLine(String id, String proficiency, int level, int cooldownTicks,
-                                  boolean unlocked, boolean equipped) {
+    public record ActiveSkillLine(String id, String proficiency, int level, int requiredRiftLevel,
+                                  int cooldownTicks, boolean unlocked, boolean equipped) {
     }
 
     public record PresetLine(int id, String name, List<String> passives, List<String> actives) {
@@ -74,7 +75,7 @@ public final class CharacterInfoNetwork {
     public record Snapshot(List<TagLine> tags, List<MasteryLine> masteries, List<PassiveLine> passives,
                            List<ActiveSkillLine> activeSkills, List<PresetLine> presets,
                            int passiveSlotsUsed, int passiveSlotsLimit,
-                           int activeSlotsUsed, int activeSlotsLimit) {
+                           int activeSlotsUsed, int activeSlotsLimit, int riftLevel) {
     }
 
     public record RequestMessage() {
@@ -207,7 +208,7 @@ public final class CharacterInfoNetwork {
     public record SnapshotMessage(List<TagLine> tags, List<MasteryLine> masteries, List<PassiveLine> passives,
                                   List<ActiveSkillLine> activeSkills, List<PresetLine> presets,
                                   int passiveSlotsUsed, int passiveSlotsLimit,
-                                  int activeSlotsUsed, int activeSlotsLimit) {
+                                  int activeSlotsUsed, int activeSlotsLimit, int riftLevel) {
 
         public void encode(FriendlyByteBuf buffer) {
             buffer.writeVarInt(tags.size());
@@ -238,6 +239,7 @@ public final class CharacterInfoNetwork {
                 buffer.writeUtf(passive.id());
                 buffer.writeUtf(passive.proficiency());
                 buffer.writeVarInt(passive.level());
+                buffer.writeVarInt(passive.requiredRiftLevel());
                 buffer.writeBoolean(passive.unlocked());
                 buffer.writeBoolean(passive.equipped());
                 buffer.writeBoolean(passive.active());
@@ -251,6 +253,7 @@ public final class CharacterInfoNetwork {
                 buffer.writeUtf(skill.id());
                 buffer.writeUtf(skill.proficiency());
                 buffer.writeVarInt(skill.level());
+                buffer.writeVarInt(skill.requiredRiftLevel());
                 buffer.writeVarInt(skill.cooldownTicks());
                 buffer.writeBoolean(skill.unlocked());
                 buffer.writeBoolean(skill.equipped());
@@ -272,6 +275,7 @@ public final class CharacterInfoNetwork {
             buffer.writeVarInt(passiveSlotsLimit);
             buffer.writeVarInt(activeSlotsUsed);
             buffer.writeVarInt(activeSlotsLimit);
+            buffer.writeVarInt(riftLevel);
         }
 
         public static SnapshotMessage decode(FriendlyByteBuf buffer) {
@@ -306,6 +310,7 @@ public final class CharacterInfoNetwork {
                 String id = buffer.readUtf();
                 String proficiency = buffer.readUtf();
                 int level = buffer.readVarInt();
+                int requiredRiftLevel = buffer.readVarInt();
                 boolean unlocked = buffer.readBoolean();
                 boolean equipped = buffer.readBoolean();
                 boolean active = buffer.readBoolean();
@@ -314,14 +319,14 @@ public final class CharacterInfoNetwork {
                 for (int j = 0; j < effectCount; j++) {
                     effects.add(buffer.readUtf(32767));
                 }
-                passives.add(new PassiveLine(id, proficiency, level, unlocked, equipped, active,
+                passives.add(new PassiveLine(id, proficiency, level, requiredRiftLevel, unlocked, equipped, active,
                         List.copyOf(effects)));
             }
             int activeCount = buffer.readVarInt();
             List<ActiveSkillLine> activeSkills = new ArrayList<>(activeCount);
             for (int i = 0; i < activeCount; i++) {
                 activeSkills.add(new ActiveSkillLine(buffer.readUtf(), buffer.readUtf(), buffer.readVarInt(),
-                        buffer.readVarInt(), buffer.readBoolean(), buffer.readBoolean()));
+                        buffer.readVarInt(), buffer.readVarInt(), buffer.readBoolean(), buffer.readBoolean()));
             }
             int presetCount = buffer.readVarInt();
             List<PresetLine> presets = new ArrayList<>(presetCount);
@@ -344,9 +349,10 @@ public final class CharacterInfoNetwork {
             int passiveLimit = buffer.readVarInt();
             int activeUsed = buffer.readVarInt();
             int activeLimit = buffer.readVarInt();
+            int riftLevel = buffer.readVarInt();
             return new SnapshotMessage(List.copyOf(tags), List.copyOf(masteries), List.copyOf(passives),
                     List.copyOf(activeSkills), List.copyOf(presets),
-                    passiveUsed, passiveLimit, activeUsed, activeLimit);
+                    passiveUsed, passiveLimit, activeUsed, activeLimit, riftLevel);
         }
 
         public static void handle(SnapshotMessage message, Supplier<NetworkEvent.Context> contextSupplier) {
@@ -356,7 +362,8 @@ public final class CharacterInfoNetwork {
                             new Snapshot(message.tags(), message.masteries(), message.passives(),
                                     message.activeSkills(), message.presets(),
                                     message.passiveSlotsUsed(), message.passiveSlotsLimit(),
-                                    message.activeSlotsUsed(), message.activeSlotsLimit()))));
+                                    message.activeSlotsUsed(), message.activeSlotsLimit(),
+                                    message.riftLevel()))));
             context.setPacketHandled(true);
         }
     }
@@ -466,7 +473,8 @@ public final class CharacterInfoNetwork {
                             .map(effect -> Component.Serializer.toJson(EffectDescription.describe(effect)))
                             .toList();
                     passives.add(new PassiveLine(passiveId.toString(), definition.proficiency().toString(),
-                            definition.level(), unlocked, isEquipped, isEquipped && unlocked, effectJson));
+                            definition.level(), definition.requiredRiftLevel(), unlocked, isEquipped,
+                            isEquipped && unlocked, effectJson));
                 });
 
         List<ActiveSkillLine> activeSkills = new ArrayList<>();
@@ -480,7 +488,8 @@ public final class CharacterInfoNetwork {
                     ActiveSkillDefinition definition = entry.getValue();
                     activeSkills.add(new ActiveSkillLine(skillId.toString(),
                             definition.proficiency().toString(), definition.level(),
-                            definition.cooldownTicks(), ActiveSkillSelection.isUnlocked(player, definition),
+                            definition.requiredRiftLevel(), definition.cooldownTicks(),
+                            ActiveSkillSelection.isUnlocked(player, definition),
                             equippedActives.contains(skillId)));
                 });
 
@@ -495,9 +504,10 @@ public final class CharacterInfoNetwork {
             }
         }
 
+        int riftLevel = progress == null ? 1 : progress.getRiftLevel(player.getUUID());
         return new SnapshotMessage(List.copyOf(lines), List.copyOf(masteries), List.copyOf(passives),
                 List.copyOf(activeSkills), List.copyOf(presets),
                 equippedPassives.size(), PassiveSelection.slotLimit(player),
-                equippedActives.size(), ActiveSkillSelection.slotLimit(player));
+                equippedActives.size(), ActiveSkillSelection.slotLimit(player), riftLevel);
     }
 }

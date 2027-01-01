@@ -2,7 +2,6 @@ package com.xcc.riftcharms.dungeon;
 
 import com.xcc.riftcharms.RiftCharms;
 import com.xcc.riftcharms.affix.PlayerProgressData;
-import com.xcc.riftcharms.affix.ProficiencyManager;
 import com.xcc.riftcharms.data.EffectDescription;
 import com.xcc.riftcharms.data.ThresholdEffect;
 import com.xcc.riftcharms.tag.ThresholdEffectManager;
@@ -26,7 +25,7 @@ import net.minecraftforge.network.simple.SimpleChannel;
 /** 天赋树面板的数据同步与加点/洗点操作（独立于角色信息面板通道）。 */
 public final class TalentNetwork {
 
-    private static final String PROTOCOL_VERSION = "2";
+    private static final String PROTOCOL_VERSION = "3";
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(RiftCharms.MODID, "talent"),
             () -> PROTOCOL_VERSION, PROTOCOL_VERSION::equals, PROTOCOL_VERSION::equals);
@@ -35,14 +34,13 @@ public final class TalentNetwork {
     }
 
     public record TalentNodeLine(String id, String nameKey, String descriptionKey,
-                                 double x, double y, String kind, int cost,
-                                 int requiredLevel, int requiredMastery, String exclusiveGroup,
+                                 double x, double y, String kind, int cost, String exclusiveGroup,
                                  boolean allocated, boolean available,
                                  List<String> connections, List<String> effectJson) {
     }
 
     public record Snapshot(int level, int exp, int expToNext, int maxLevel, int talentPoints,
-                           int masteryTotal, int masteryMax, List<TalentNodeLine> nodes) {
+                           List<TalentNodeLine> nodes) {
     }
 
     public record RequestMessage() {
@@ -115,7 +113,7 @@ public final class TalentNetwork {
         Snapshot snapshot = buildSnapshot(player);
         CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new SnapshotMessage(
                 snapshot.level(), snapshot.exp(), snapshot.expToNext(), snapshot.maxLevel(), snapshot.talentPoints(),
-                snapshot.masteryTotal(), snapshot.masteryMax(), snapshot.nodes()));
+                snapshot.nodes()));
     }
 
     private static void allocate(ServerPlayer player, PlayerProgressData data, ResourceLocation nodeId) {
@@ -129,19 +127,6 @@ public final class TalentNetwork {
         if (data.getTalentRank(player.getUUID(), nodeId) > 0) {
             return;
         }
-        int level = data.getRiftLevel(player.getUUID());
-        int mastery = ProficiencyManager.totalLevel(player);
-        int points = data.getTalentPoints(player.getUUID());
-        if (level < definition.requiredLevel()) {
-            player.displayClientMessage(
-                    Component.translatable("message.riftcharms.talent.locked_level"), true);
-            return;
-        }
-        if (mastery < definition.requiredMastery()) {
-            player.displayClientMessage(
-                    Component.translatable("message.riftcharms.talent.locked_mastery"), true);
-            return;
-        }
         if (!hasAllocatedConnection(player, data, definition)) {
             player.displayClientMessage(
                     Component.translatable("message.riftcharms.talent.no_connection"), true);
@@ -152,6 +137,7 @@ public final class TalentNetwork {
                     Component.translatable("message.riftcharms.talent.exclusive_conflict"), true);
             return;
         }
+        int points = data.getTalentPoints(player.getUUID());
         if (points < definition.cost()) {
             player.displayClientMessage(
                     Component.translatable("message.riftcharms.talent.not_enough_points"), true);
@@ -198,9 +184,7 @@ public final class TalentNetwork {
         if (definition.isStart() || data.getTalentRank(player.getUUID(), definition.id()) > 0) {
             return false;
         }
-        return data.getRiftLevel(player.getUUID()) >= definition.requiredLevel()
-                && ProficiencyManager.totalLevel(player) >= definition.requiredMastery()
-                && data.getTalentPoints(player.getUUID()) >= definition.cost()
+        return data.getTalentPoints(player.getUUID()) >= definition.cost()
                 && hasAllocatedConnection(player, data, definition)
                 && !hasExclusiveConflict(player, data, definition);
     }
@@ -212,8 +196,6 @@ public final class TalentNetwork {
         int level = data.getRiftLevel(player.getUUID());
         int exp = data.getRiftExp(player.getUUID());
         int expToNext = level >= levels.maxLevel() ? -1 : levels.expForNext(level);
-        int masteryTotal = ProficiencyManager.totalLevel(player);
-        int masteryMax = ProficiencyManager.maxTotalLevel();
         List<TalentNodeLine> nodes = new ArrayList<>();
         ProgressionCatalog.treeNodes().values().stream()
                 .sorted(Comparator.comparing(def -> def.id().toString()))
@@ -225,13 +207,12 @@ public final class TalentNetwork {
                     }
                     nodes.add(new TalentNodeLine(
                             def.id().toString(), def.nameKey(), def.descriptionKey(),
-                            def.x(), def.y(), def.kind(), def.cost(),
-                            def.requiredLevel(), def.requiredMastery(), def.exclusiveGroup(),
+                            def.x(), def.y(), def.kind(), def.cost(), def.exclusiveGroup(),
                             allocated, canAllocate(player, data, def),
                             List.copyOf(connections), describe(def.effects())));
                 });
         return new Snapshot(level, exp, expToNext, levels.maxLevel(), data.getTalentPoints(player.getUUID()),
-                masteryTotal, masteryMax, List.copyOf(nodes));
+                List.copyOf(nodes));
     }
 
     private static List<String> describe(List<ThresholdEffect> effects) {
@@ -259,15 +240,13 @@ public final class TalentNetwork {
     }
 
     public record SnapshotMessage(int level, int exp, int expToNext, int maxLevel, int talentPoints,
-                                  int masteryTotal, int masteryMax, List<TalentNodeLine> nodes) {
+                                  List<TalentNodeLine> nodes) {
         public void encode(FriendlyByteBuf buffer) {
             buffer.writeVarInt(level);
             buffer.writeVarInt(exp);
             buffer.writeInt(expToNext);
             buffer.writeVarInt(maxLevel);
             buffer.writeVarInt(talentPoints);
-            buffer.writeVarInt(masteryTotal);
-            buffer.writeVarInt(masteryMax);
             buffer.writeVarInt(nodes.size());
             for (TalentNodeLine node : nodes) {
                 buffer.writeUtf(node.id());
@@ -277,8 +256,6 @@ public final class TalentNetwork {
                 buffer.writeDouble(node.y());
                 buffer.writeUtf(node.kind());
                 buffer.writeVarInt(node.cost());
-                buffer.writeVarInt(node.requiredLevel());
-                buffer.writeVarInt(node.requiredMastery());
                 buffer.writeUtf(node.exclusiveGroup());
                 buffer.writeBoolean(node.allocated());
                 buffer.writeBoolean(node.available());
@@ -293,8 +270,6 @@ public final class TalentNetwork {
             int expToNext = buffer.readInt();
             int maxLevel = buffer.readVarInt();
             int points = buffer.readVarInt();
-            int masteryTotal = buffer.readVarInt();
-            int masteryMax = buffer.readVarInt();
             int nodeCount = buffer.readVarInt();
             List<TalentNodeLine> nodes = new ArrayList<>(nodeCount);
             for (int i = 0; i < nodeCount; i++) {
@@ -305,19 +280,15 @@ public final class TalentNetwork {
                 double y = buffer.readDouble();
                 String kind = buffer.readUtf();
                 int cost = buffer.readVarInt();
-                int requiredLevel = buffer.readVarInt();
-                int requiredMastery = buffer.readVarInt();
                 String exclusiveGroup = buffer.readUtf();
                 boolean allocated = buffer.readBoolean();
                 boolean available = buffer.readBoolean();
                 List<String> connections = readStrings(buffer);
                 List<String> effects = readStrings(buffer);
                 nodes.add(new TalentNodeLine(id, nameKey, descriptionKey, x, y, kind, cost,
-                        requiredLevel, requiredMastery, exclusiveGroup, allocated, available,
-                        connections, effects));
+                        exclusiveGroup, allocated, available, connections, effects));
             }
-            return new SnapshotMessage(level, exp, expToNext, maxLevel, points,
-                    masteryTotal, masteryMax, List.copyOf(nodes));
+            return new SnapshotMessage(level, exp, expToNext, maxLevel, points, List.copyOf(nodes));
         }
 
         public static void handle(SnapshotMessage message, Supplier<NetworkEvent.Context> contextSupplier) {
@@ -325,8 +296,7 @@ public final class TalentNetwork {
             context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
                     () -> () -> com.xcc.riftcharms.client.TalentClientState.accept(new Snapshot(
                             message.level(), message.exp(), message.expToNext(), message.maxLevel(),
-                            message.talentPoints(), message.masteryTotal(), message.masteryMax(),
-                            message.nodes()))));
+                            message.talentPoints(), message.nodes()))));
             context.setPacketHandled(true);
         }
     }

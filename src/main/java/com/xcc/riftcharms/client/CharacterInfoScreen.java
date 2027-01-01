@@ -505,9 +505,6 @@ public class CharacterInfoScreen extends Screen {
         }
         header.append(Component.literal("  "));
         header.append(Component.translatable("screen.riftcharms.talent.points", snapshot.talentPoints()));
-        header.append(Component.literal("  "));
-        header.append(Component.translatable("screen.riftcharms.talent.mastery",
-                snapshot.masteryTotal(), snapshot.masteryMax()));
         graphics.drawString(this.font, header, left, y, COLOR_TITLE);
         // 洗点按钮
         int respecX = right - 62;
@@ -624,14 +621,6 @@ public class CharacterInfoScreen extends Screen {
             lines.add(Component.translatable(node.descriptionKey()).withStyle(ChatFormatting.GRAY));
         }
         if (!node.allocated()) {
-            lines.add(Component.translatable("screen.riftcharms.talent.req.level",
-                            node.requiredLevel(), snapshot.level())
-                    .withStyle(snapshot.level() >= node.requiredLevel()
-                            ? ChatFormatting.GREEN : ChatFormatting.RED));
-            lines.add(Component.translatable("screen.riftcharms.talent.req.mastery",
-                            node.requiredMastery(), snapshot.masteryTotal())
-                    .withStyle(snapshot.masteryTotal() >= node.requiredMastery()
-                            ? ChatFormatting.GREEN : ChatFormatting.RED));
             lines.add(Component.translatable("screen.riftcharms.talent.req.points",
                             node.cost(), snapshot.talentPoints())
                     .withStyle(snapshot.talentPoints() >= node.cost()
@@ -885,7 +874,7 @@ public class CharacterInfoScreen extends Screen {
             } else {
                 for (PassiveLine passive : selected.passives()) {
                     if (y + SKILL_ROW_HEIGHT > skillsTop && y < listBottom) {
-                        drawPassiveRow(graphics, skillsLeft, listRight, y, passive, mouseX, mouseY);
+                        drawPassiveRow(graphics, skillsLeft, listRight, y, snapshot, passive, mouseX, mouseY);
                         skillHits.add(new SkillHit(skillsLeft, y, listRight, y + SKILL_ROW_HEIGHT, true,
                                 passive.id(), passive.unlocked(), passive.equipped()));
                     }
@@ -893,7 +882,7 @@ public class CharacterInfoScreen extends Screen {
                 }
                 for (ActiveSkillLine active : selected.actives()) {
                     if (y + SKILL_ROW_HEIGHT > skillsTop && y < listBottom) {
-                        drawActiveRow(graphics, skillsLeft, listRight, y, active, mouseX, mouseY);
+                        drawActiveRow(graphics, skillsLeft, listRight, y, snapshot, active, mouseX, mouseY);
                         skillHits.add(new SkillHit(skillsLeft, y, listRight, y + SKILL_ROW_HEIGHT, false,
                                 active.id(), active.unlocked(), active.equipped()));
                     }
@@ -1058,8 +1047,8 @@ public class CharacterInfoScreen extends Screen {
         return count == 0 ? GROUP_EMPTY_HEIGHT : count * SKILL_ROW_HEIGHT;
     }
 
-    private void drawPassiveRow(GuiGraphics graphics, int left, int right, int y, PassiveLine passive,
-                                int mouseX, int mouseY) {
+    private void drawPassiveRow(GuiGraphics graphics, int left, int right, int y, Snapshot snapshot,
+                                PassiveLine passive, int mouseX, int mouseY) {
         Component name = skillName(passive.id());
         Component status = Component.translatable(skillStatusKey(passive.unlocked(), passive.equipped()));
         List<Component> effects = decodeEffects(passive.effectJson());
@@ -1070,14 +1059,14 @@ public class CharacterInfoScreen extends Screen {
             }
             detail.append(effects.get(i));
         }
-        List<Component> tooltip = buildPassiveTooltip(passive);
+        List<Component> tooltip = buildPassiveTooltip(snapshot, passive);
         drawSkillRow(graphics, left, right, y, name, true, passive.level(), passive.unlocked(),
                 status, detail, skillStatusColor(passive.unlocked(), passive.equipped()), tooltip,
                 mouseX, mouseY);
     }
 
-    private void drawActiveRow(GuiGraphics graphics, int left, int right, int y, ActiveSkillLine active,
-                               int mouseX, int mouseY) {
+    private void drawActiveRow(GuiGraphics graphics, int left, int right, int y, Snapshot snapshot,
+                               ActiveSkillLine active, int mouseX, int mouseY) {
         Component name = skillName(active.id());
         Component status = Component.translatable(skillStatusKey(active.unlocked(), active.equipped()));
         MutableComponent detail = Component.literal("")
@@ -1085,7 +1074,7 @@ public class CharacterInfoScreen extends Screen {
                         plainNumber(active.cooldownTicks() / 20.0)))
                 .append(Component.literal(" · "))
                 .append(Component.translatable("skill." + namespacePath(active.id()) + ".desc"));
-        List<Component> tooltip = buildActiveTooltip(active);
+        List<Component> tooltip = buildActiveTooltip(snapshot, active);
         drawSkillRow(graphics, left, right, y, name, false, active.level(), active.unlocked(),
                 status, detail, skillStatusColor(active.unlocked(), active.equipped()), tooltip,
                 mouseX, mouseY);
@@ -1113,13 +1102,18 @@ public class CharacterInfoScreen extends Screen {
         graphics.drawString(this.font, detailText, left + 12, y + 12, COLOR_MUTED);
     }
 
-    private List<Component> buildPassiveTooltip(PassiveLine passive) {
+    private List<Component> buildPassiveTooltip(Snapshot snapshot, PassiveLine passive) {
         List<Component> lines = new ArrayList<>();
         lines.add(skillTooltipHeader(passive.id(), true, passive.level()));
         lines.add(skillTooltipStatus(passive.unlocked(), passive.equipped()));
+        boolean masteryMet = masteryLevel(snapshot, passive.proficiency()) >= passive.level();
         lines.add(Component.translatable("screen.riftcharms.skill.tooltip.unlock",
                         trackName(passive.proficiency()), passive.level())
-                .withStyle(passive.unlocked() ? ChatFormatting.GRAY : ChatFormatting.RED));
+                .withStyle(masteryMet ? ChatFormatting.GRAY : ChatFormatting.RED));
+        boolean riftMet = snapshot.riftLevel() >= passive.requiredRiftLevel();
+        lines.add(Component.translatable("screen.riftcharms.skill.tooltip.unlock_rift",
+                        passive.requiredRiftLevel(), snapshot.riftLevel())
+                .withStyle(riftMet ? ChatFormatting.GRAY : ChatFormatting.RED));
         List<Component> effects = decodeEffects(passive.effectJson());
         if (effects.isEmpty()) {
             lines.add(Component.translatable("screen.riftcharms.skill.tooltip.no_effects")
@@ -1134,21 +1128,35 @@ public class CharacterInfoScreen extends Screen {
         return lines;
     }
 
-    private List<Component> buildActiveTooltip(ActiveSkillLine active) {
+    private List<Component> buildActiveTooltip(Snapshot snapshot, ActiveSkillLine active) {
         List<Component> lines = new ArrayList<>();
         lines.add(skillTooltipHeader(active.id(), false, active.level()));
         lines.add(skillTooltipStatus(active.unlocked(), active.equipped()));
         lines.add(Component.translatable("screen.riftcharms.skill.cooldown",
                         plainNumber(active.cooldownTicks() / 20.0))
                 .withStyle(ChatFormatting.GRAY));
+        boolean masteryMet = masteryLevel(snapshot, active.proficiency()) >= active.level();
         lines.add(Component.translatable("screen.riftcharms.skill.tooltip.unlock",
                         trackName(active.proficiency()), active.level())
-                .withStyle(active.unlocked() ? ChatFormatting.GRAY : ChatFormatting.RED));
+                .withStyle(masteryMet ? ChatFormatting.GRAY : ChatFormatting.RED));
+        boolean riftMet = snapshot.riftLevel() >= active.requiredRiftLevel();
+        lines.add(Component.translatable("screen.riftcharms.skill.tooltip.unlock_rift",
+                        active.requiredRiftLevel(), snapshot.riftLevel())
+                .withStyle(riftMet ? ChatFormatting.GRAY : ChatFormatting.RED));
         lines.add(Component.translatable("screen.riftcharms.skill.tooltip.active_effects")
                 .withStyle(ChatFormatting.YELLOW));
         lines.add(Component.literal(" · ").withStyle(ChatFormatting.DARK_GRAY)
                 .append(Component.translatable("skill." + namespacePath(active.id()) + ".desc")));
         return lines;
+    }
+
+    private static int masteryLevel(Snapshot snapshot, String trackId) {
+        for (MasteryLine mastery : snapshot.masteries()) {
+            if (mastery.trackId().equals(trackId)) {
+                return mastery.level();
+            }
+        }
+        return 0;
     }
 
     private Component skillTooltipHeader(String id, boolean passive, int level) {
@@ -1175,13 +1183,13 @@ public class CharacterInfoScreen extends Screen {
         if (passive) {
             for (PassiveLine line : snapshot.passives()) {
                 if (line.id().equals(id)) {
-                    return buildPassiveTooltip(line);
+                    return buildPassiveTooltip(snapshot, line);
                 }
             }
         } else {
             for (ActiveSkillLine line : snapshot.activeSkills()) {
                 if (line.id().equals(id)) {
-                    return buildActiveTooltip(line);
+                    return buildActiveTooltip(snapshot, line);
                 }
             }
         }

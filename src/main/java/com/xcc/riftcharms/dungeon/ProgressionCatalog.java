@@ -40,12 +40,10 @@ public final class ProgressionCatalog {
      * 天赋树节点定义。
      *
      * @param kind 节点类型：{@code start}（起点，自动点亮）、{@code minor}、{@code notable}、{@code keystone}
-     * @param requiredMastery 需要的专精总等级（所有熟练度轨道等级之和）
      * @param exclusiveGroup 互斥组（非空时同组只能点亮一个节点，例如旧版 5/10 级里程碑的二选一）
      */
     public record TalentNodeDef(ResourceLocation id, String nameKey, String descriptionKey,
-                                double x, double y, String kind, int cost,
-                                int requiredLevel, int requiredMastery, String exclusiveGroup,
+                                double x, double y, String kind, int cost, String exclusiveGroup,
                                 List<ResourceLocation> connections, List<ThresholdEffect> effects) {
 
         public boolean isStart() {
@@ -145,8 +143,6 @@ public final class ProgressionCatalog {
                             doubleOr(json, "y", 0.0),
                             kind,
                             cost,
-                            Math.max(1, intOr(json, "required_level", 1)),
-                            Math.max(0, intOr(json, "required_mastery", 0)),
                             stringOr(json, "exclusive_group", ""),
                             List.copyOf(connections),
                             effects(json, "effects")));

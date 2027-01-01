@@ -5,8 +5,6 @@
   "name_key": "milestone.riftcharms.keen_edge",
   "description_key": "talent.riftcharms.tree.keen_edge.desc",
   "cost": 1,
-  "required_level": 5,
-  "required_mastery": 15,
   "exclusive_group": "milestone_5",
   "connections": [
     "power_3"

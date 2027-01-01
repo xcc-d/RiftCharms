@@ -5,8 +5,6 @@
   "name_key": "talent.riftcharms.tree.fortune_minor",
   "description_key": "",
   "cost": 1,
-  "required_level": 3,
-  "required_mastery": 11,
   "exclusive_group": "",
   "connections": [
     "fortune_1",

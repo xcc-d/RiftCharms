@@ -5,8 +5,6 @@
   "name_key": "talent.riftcharms.tree.origin",
   "description_key": "talent.riftcharms.tree.origin.desc",
   "cost": 0,
-  "required_level": 1,
-  "required_mastery": 0,
   "exclusive_group": "",
   "connections": [
     "vitality_1",

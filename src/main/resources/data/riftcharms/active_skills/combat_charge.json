@@ -1,5 +1,6 @@
 {
   "proficiency": "riftcharms:combat",
   "level": 1,
+  "required_rift_level": 1,
   "cooldown_ticks": 200
 }

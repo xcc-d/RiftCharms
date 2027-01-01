@@ -1,5 +1,6 @@
 {
   "proficiency": "riftcharms:movement",
   "level": 2,
+  "required_rift_level": 2,
   "cooldown_ticks": 160
 }
