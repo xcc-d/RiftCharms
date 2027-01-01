@@ -651,11 +651,8 @@ final class DungeonSession {
                 continue;
             }
             double chance = entry.chance() * difficulty.lootMultiplier();
-            // 幸运提高概率掉落；缺共鸣饰品（未佩戴且其标签计数低于下一档阈值）额外放大，且继续受难度与幸运影响
+            // 幸运与难度影响概率掉落
             chance *= 1.0 + 0.1 * Math.max(0.0, luck);
-            if (hasMissingResonance(player, item)) {
-                chance *= 1.5;
-            }
             chance = Math.max(0.0, Math.min(1.0, chance));
             if (random.nextDouble() < chance) {
                 int count = min + (max > min ? random.nextInt(max - min + 1) : 0);
@@ -663,53 +660,6 @@ final class DungeonSession {
             }
         }
         return loot;
-    }
-
-    /** 幸运补缺：饰品未佩戴，且其任一 riftcharms:tag_* 标签当前共鸣计数低于该标签下一档阈值。 */
-    private boolean hasMissingResonance(ServerPlayer player, Item item) {
-        if (!(item instanceof CharmItem) || isCharmEquipped(player, item)) {
-            return false;
-        }
-        Map<TagKey<Item>, Integer> counts = TagTracker.getCounts(player);
-        for (TagKey<Item> tag : item.getDefaultInstance().getTags().toList()) {
-            ResourceLocation tagId = tag.location();
-            if (!RiftCharms.MODID.equals(tagId.getNamespace()) || !tagId.getPath().startsWith("tag_")) {
-                continue;
-            }
-            var table = TagThresholds.tables().get(tagId);
-            if (table == null) {
-                continue;
-            }
-            int count = counts.getOrDefault(tag, 0);
-            int next = Integer.MAX_VALUE;
-            for (int threshold : table.thresholds().keySet()) {
-                if (threshold > count) {
-                    next = Math.min(next, threshold);
-                }
-            }
-            if (next != Integer.MAX_VALUE) {
-                return true;
-            }
-        }
-        return false;
-    }
-
-    private boolean isCharmEquipped(ServerPlayer player, Item item) {
-        var inventory = top.theillusivec4.curios.api.CuriosApi.getCuriosInventory(player).resolve().orElse(null);
-        if (inventory == null) {
-            return false;
-        }
-        var handler = inventory.getStacksHandler(com.xcc.riftcharms.curio.CharmSlots.RIFT_CHARM).orElse(null);
-        if (handler == null) {
-            return false;
-        }
-        var stacks = handler.getStacks();
-        for (int i = 0; i < stacks.getSlots(); i++) {
-            if (stacks.getStackInSlot(i).is(item)) {
-                return true;
-            }
-        }
-        return false;
     }
 
     // --------------------------------------------------------------------- 每 tick 驱动
