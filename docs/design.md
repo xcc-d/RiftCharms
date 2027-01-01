@@ -169,6 +169,7 @@
 ### D9.4 文本 key 约定
 - `item.riftcharms.charm_<name>`、`tag.riftcharms.tag_<name>`、`affix.riftcharms.affix_<name>` 等，key 与 ID 一致
 - 面板与按键文本使用 `screen.riftcharms.*`、`key.riftcharms.*`、`key.categories.riftcharms`
+- 物品提示使用 `tooltip.riftcharms.*`
 - `en_us.json` 与 `zh_cn.json` 同步维护
 
 ### D9.5 饰品专属效果表：`data/<namespace>/item_effects/<item_id>.json`
@@ -188,6 +189,7 @@
 - 运行时代码只实现效果类型（属性修饰、条件触发、规则改变）的执行逻辑；具体每个饰品有哪些效果、数值多少全部由 JSON 决定，修改 JSON 或通过数据包覆盖即可调整，无需改源码
 - 生效规则：同一物品 ID 多栏位佩戴只生效一次；与标签阈值效果并存叠加；效果由当前佩戴派生，不持久化，卸下/死亡/退出/切维度/重载后重算清理
 - 解析失败只跳过该文件并记录日志；未知物品 ID 跳过并警告；`effects` 允许空数组用于禁用
+- 物品栏悬停提示：客户端接收服务端同步的效果文本并展示；默认按宽度换行，超过 3 行时折叠并提示按住 Shift 查看完整描述
 - 当前已为 12 件切片饰品配置样板效果，数值均为占位，待平衡调整
 
 ## D10 设计与代码映射
