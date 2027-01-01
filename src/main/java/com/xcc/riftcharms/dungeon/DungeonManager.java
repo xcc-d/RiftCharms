@@ -93,6 +93,10 @@ public final class DungeonManager {
         }
     }
 
+    static void unregisterPlayer(DungeonSession session, UUID playerId) {
+        BY_PLAYER.remove(playerId, session);
+    }
+
     public static boolean isInDungeon(ServerPlayer player) {
         return player != null && isInDungeon(player.getUUID());
     }
@@ -514,6 +518,14 @@ public final class DungeonManager {
         DungeonSession session = sessionOf(player.getUUID());
         if (session != null) {
             session.abandon(server);
+        }
+    }
+
+    public static void confirmDeathExit(MinecraftServer server, ServerPlayer player) {
+        lastServer = server;
+        DungeonSession session = sessionOf(player.getUUID());
+        if (session != null) {
+            session.confirmDeathExit(server, player);
         }
     }
 

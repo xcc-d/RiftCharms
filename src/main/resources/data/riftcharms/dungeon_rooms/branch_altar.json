@@ -5,9 +5,9 @@
   "floor": "minecraft:polished_blackstone",
   "wall": "minecraft:blackstone",
   "accent": "minecraft:crying_obsidian",
-  "light": "minecraft:soul_lantern",
+  "light": "minecraft:shroomlight",
   "spawn_points": [],
   "entry": [8.5, 1, 15.5],
-  "exit": [8.5, 1, 1.5],
+  "exit": [8.5, 1, 8.5],
   "branch_portal": null
 }

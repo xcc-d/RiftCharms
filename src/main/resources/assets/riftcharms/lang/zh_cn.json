@@ -229,7 +229,7 @@
   "message.riftcharms.dungeon.floor_enter": "第 %s / %s 层",
   "message.riftcharms.dungeon.floor_cleared": "本层已清空！",
   "message.riftcharms.dungeon.floor_cleared_branch": "本层已清空！踩出口前往下一层，或踩分支传送点进入特殊试炼。",
-  "message.riftcharms.dungeon.branch_entered": "进入分支试炼：踩上祭坛接受试炼（增益与负面并存），或踩中间离开。",
+  "message.riftcharms.dungeon.branch_entered": "进入分支试炼：踩房间中央的祭坛接受试炼（增益与负面并存），或踩入口左侧的返回点离开。",
   "message.riftcharms.dungeon.branch_accepted": "你接受了试炼：获得力量与虚弱，并得到 1 个裂隙残晶。",
   "message.riftcharms.dungeon.branch_skipped": "你选择不参与试炼，返回主路。",
   "message.riftcharms.dungeon.boss_missing": "Boss 数据缺失，直接按通关结算。",
@@ -248,7 +248,7 @@
   "message.riftcharms.talent.respec_done": "已洗点，返还 %s 点天赋点",
   "message.riftcharms.talent.legacy_refunded": "旧版天赋已清空，返还 %s 点天赋点",
   "command.riftcharms.skill.fail.locked": "地牢内已锁定技能配置，离开后可在主世界修改",
-  "command.riftcharms.dungeon.left": "已放弃当前副本并返回主世界",
+  "command.riftcharms.dungeon.left": "已放弃当前副本，请在结算界面点击「退出地牢」返回",
   "command.riftcharms.dungeon.started": "已以难度 %s 开启地牢调试入场"
 ,
   "message.riftcharms.dungeon.revive_progress": "%s 正在被救起… 保持潜行且不要移动（%s%%）",
@@ -277,5 +277,12 @@
   "screen.riftcharms.branch_trial.negative": "负面：获得虚弱 I（本局有效）",
   "screen.riftcharms.branch_trial.hint": "接受后队伍将获得正负效果并返回主路线",
   "screen.riftcharms.branch_trial.accept": "接受试炼",
-  "screen.riftcharms.branch_trial.decline": "放弃并返回"
+  "screen.riftcharms.branch_trial.decline": "放弃并返回",
+  "screen.riftcharms.death.title": "副本失败",
+  "screen.riftcharms.death.hint": "你已倒下，本次副本探索结束。",
+  "screen.riftcharms.death.exp_title": "副本经验结算",
+  "screen.riftcharms.death.exp": "+%s 经验",
+  "screen.riftcharms.death.deaths": "本局死亡 %s 次（经验 -%s%%）",
+  "screen.riftcharms.death.penalty_hint": "点击下方按钮结算并返回进入地牢前的位置",
+  "screen.riftcharms.death.exit": "退出地牢"
 }

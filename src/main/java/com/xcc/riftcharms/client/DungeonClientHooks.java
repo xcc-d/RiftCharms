@@ -49,4 +49,8 @@ public final class DungeonClientHooks {
     public static void openLoot(List<DungeonNetwork.LootLine> loot) {
         Minecraft.getInstance().setScreen(new LootResultScreen(loot));
     }
+
+    public static void openDeathSettlement(int exp, int deaths, int penaltyPercent) {
+        Minecraft.getInstance().setScreen(new DungeonDeathScreen(exp, deaths, penaltyPercent));
+    }
 }

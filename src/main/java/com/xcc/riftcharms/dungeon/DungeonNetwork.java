@@ -19,10 +19,10 @@ import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.network.simple.SimpleChannel;
 
-/** 副本组队邀请、入场、战利品结算与放弃等网络消息（协议版本 2）。 */
+/** 副本组队邀请、入场、战利品结算与放弃等网络消息（协议版本 5）。 */
 public final class DungeonNetwork {
 
-    private static final String PROTOCOL_VERSION = "4";
+    private static final String PROTOCOL_VERSION = "5";
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(RiftCharms.MODID, "dungeon"),
             () -> PROTOCOL_VERSION, PROTOCOL_VERSION::equals, PROTOCOL_VERSION::equals);
@@ -248,6 +248,46 @@ public final class DungeonNetwork {
         }
     }
 
+    public record DeathSettlementMessage(int exp, int deaths, int penaltyPercent) {
+        public void encode(FriendlyByteBuf buffer) {
+            buffer.writeVarInt(exp);
+            buffer.writeVarInt(deaths);
+            buffer.writeVarInt(penaltyPercent);
+        }
+
+        public static DeathSettlementMessage decode(FriendlyByteBuf buffer) {
+            return new DeathSettlementMessage(buffer.readVarInt(), buffer.readVarInt(), buffer.readVarInt());
+        }
+
+        public static void handle(DeathSettlementMessage message, Supplier<NetworkEvent.Context> contextSupplier) {
+            NetworkEvent.Context context = contextSupplier.get();
+            context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
+                    () -> () -> com.xcc.riftcharms.client.DungeonClientHooks.openDeathSettlement(
+                            message.exp(), message.deaths(), message.penaltyPercent())));
+            context.setPacketHandled(true);
+        }
+    }
+
+    public record DeathExitMessage() {
+        public void encode(FriendlyByteBuf buffer) {
+        }
+
+        public static DeathExitMessage decode(FriendlyByteBuf buffer) {
+            return new DeathExitMessage();
+        }
+
+        public static void handle(DeathExitMessage message, Supplier<NetworkEvent.Context> contextSupplier) {
+            NetworkEvent.Context context = contextSupplier.get();
+            context.enqueueWork(() -> {
+                ServerPlayer player = context.getSender();
+                if (player != null && player.getServer() != null) {
+                    DungeonManager.confirmDeathExit(player.getServer(), player);
+                }
+            });
+            context.setPacketHandled(true);
+        }
+    }
+
     public record BossTelegraphMessage(String type, double x, double y, double z, float dirX, float dirZ,
                                        float radius, float length, float angleDegrees, int durationTicks) {
         public void encode(FriendlyByteBuf buffer) {
@@ -304,6 +344,12 @@ public final class DungeonNetwork {
         CHANNEL.registerMessage(9, BossTelegraphMessage.class, BossTelegraphMessage::encode,
                 BossTelegraphMessage::decode, BossTelegraphMessage::handle,
                 Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(10, DeathSettlementMessage.class, DeathSettlementMessage::encode,
+                DeathSettlementMessage::decode, DeathSettlementMessage::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(11, DeathExitMessage.class, DeathExitMessage::encode,
+                DeathExitMessage::decode, DeathExitMessage::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER));
     }
 
     public static void sendPartyLobby(ServerPlayer player, String dungeonId, int recommendedLevel,
@@ -361,5 +407,14 @@ public final class DungeonNetwork {
         if (!lines.isEmpty()) {
             CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new LootResultMessage(List.copyOf(lines)));
         }
+    }
+
+    public static void sendDeathSettlement(ServerPlayer player, int exp, int deaths, int penaltyPercent) {
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
+                new DeathSettlementMessage(exp, deaths, penaltyPercent));
+    }
+
+    public static void sendDeathExit() {
+        CHANNEL.sendToServer(new DeathExitMessage());
     }
 }

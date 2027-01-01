@@ -5,7 +5,7 @@
   "floor": "minecraft:polished_deepslate",
   "wall": "minecraft:blackstone",
   "accent": "minecraft:gilded_blackstone",
-  "light": "minecraft:lantern",
+  "light": "minecraft:glowstone",
   "spawn_points": [
     [6.5, 1, 6.5],
     [18.5, 1, 6.5],

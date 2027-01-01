@@ -77,6 +77,8 @@ final class DungeonSession {
     private final Map<UUID, GameType> entryGameModes = new LinkedHashMap<>();
     private final Map<UUID, ExitPoint> exitPoints = new LinkedHashMap<>();
     private final Map<UUID, ReviveChannel> reviveChannels = new HashMap<>();
+    private final Map<UUID, PendingSettlement> pendingSettlement = new LinkedHashMap<>();
+    private final Map<UUID, Boolean> settlementInvulnerable = new HashMap<>();
     private final Set<UUID> branchDecisionPending = new java.util.HashSet<>();
     private final Set<UUID> mobUuids = new LinkedHashSet<>();
     private final Set<UUID> bossPlayers = new LinkedHashSet<>();
@@ -86,9 +88,10 @@ final class DungeonSession {
     private final int arenaIndex;
     private int floorIndex;
     private boolean branchRoom;
-    private boolean branchUsed;
+    private int branchUsedFloor = -1;
     private boolean floorCleared;
     private boolean finished;
+    private boolean awaitingDeathExit;
     private int totalExp;
     private Vec3 entryPoint;
     private Vec3 exitPoint;
@@ -122,6 +125,9 @@ final class DungeonSession {
     }
 
     private record ExitPoint(ResourceKey<Level> dimension, double x, double y, double z, float yaw, float pitch) {
+    }
+
+    private record PendingSettlement(int exp, int deaths, int penaltyPercent) {
     }
 
     DungeonSession(DungeonCatalog.DungeonDef definition, String difficultyName,
@@ -243,11 +249,14 @@ final class DungeonSession {
             int bx = originX + 200;
             buildRoom(level, template, bx, originZ);
             branchEntryPoint = point(bx, originZ, template.entry());
-            Vec3 branchExitPoint = point(bx, originZ, template.exit());
-            branchAcceptPoint = branchExitPoint;
-            branchLeavePoint = new Vec3(bx + template.width() / 2.0, originY + 1.0, originZ + template.depth() / 2.0);
+            branchAcceptPoint = point(bx, originZ, template.exit());
             branchAcceptMarker = marker(bx, originZ, template.exit(), template, level);
-            branchLeaveMarker = marker(bx, originZ, template, template.width() / 2, template.depth() / 2, level);
+            // 祭坛放在房间中央（模板 exit 指向中心）；返回点靠入口一侧且避开四角立柱与落点
+            int leaveLocalX = 3;
+            int leaveLocalZ = Math.max(3, Math.min(template.depth() - 4,
+                    (int) Math.floor(template.entry().z()) - 2));
+            branchLeavePoint = new Vec3(bx + leaveLocalX + 0.5, originY + 1.0, originZ + leaveLocalZ + 0.5);
+            branchLeaveMarker = marker(bx, originZ, template, leaveLocalX, leaveLocalZ, level);
             teleportMembers(server, branchEntryPoint, 0.0f);
             broadcast(Component.translatable("message.riftcharms.dungeon.branch_entered"));
             floorCleared = true;
@@ -316,7 +325,10 @@ final class DungeonSession {
         BlockState wallState = state(template.wallBlock(), Blocks.DEEPSLATE_BRICKS.defaultBlockState());
         BlockState accentState = state(template.accentBlock(), Blocks.POLISHED_BLACKSTONE_BRICKS.defaultBlockState());
         BlockState lightState = state(template.lightBlock(), Blocks.SHROOMLIGHT.defaultBlockState());
-        boolean hangingLight = lightState.getBlock() instanceof LanternBlock;
+        if (lightState.getBlock() instanceof LanternBlock) {
+            // 禁止使用灯笼类光源：缺少支撑时会变成掉落物；统一回退为完整光源方块
+            lightState = Blocks.SHROOMLIGHT.defaultBlockState();
+        }
         for (int x = -1; x <= width; x++) {
             for (int z = -1; z <= depth; z++) {
                 for (int y = 0; y <= height; y++) {
@@ -332,20 +344,10 @@ final class DungeonSession {
                                 || x == width - 1 && z == depth - 1 || (x == width / 2 && z == 0))
                                 ? accentState : wallState;
                     } else if (y == height && inside) {
-                        // 完整天花板作为支撑；灯笼类挂在天花板下方，方块类光源嵌入天花板网格
-                        target = (!hangingLight && lamp) ? lightState : wallState;
+                        // 完整天花板作为支撑；光源方块嵌入天花板网格
+                        target = lamp ? lightState : wallState;
                     }
                     level.setBlockAndUpdate(pos, target);
-                }
-            }
-        }
-        if (hangingLight) {
-            BlockState hanging = lightState.setValue(LanternBlock.HANGING, Boolean.TRUE);
-            for (int x = 0; x < width; x++) {
-                for (int z = 0; z < depth; z++) {
-                    if ((x - 2) % 4 == 0 && (z - 2) % 4 == 0) {
-                        level.setBlockAndUpdate(new BlockPos(x0 + x, originY + height - 1, z0 + z), hanging);
-                    }
                 }
             }
         }
@@ -472,7 +474,7 @@ final class DungeonSession {
     // --------------------------------------------------------------------- 传送门交互
 
     void onPortalBlockUse(MinecraftServer server, ServerPlayer player, BlockPos pos) {
-        if (finished || !members.contains(player.getUUID())) {
+        if (finished || awaitingDeathExit || !members.contains(player.getUUID())) {
             return;
         }
         if (branchRoom) {
@@ -505,14 +507,14 @@ final class DungeonSession {
     }
 
     private void enterBranch(MinecraftServer server) {
-        if (branchRoom || branchUsed || !definition.floors().get(floorIndex).branch()) {
+        if (branchRoom || branchUsedFloor == floorIndex || !definition.floors().get(floorIndex).branch()) {
             return;
         }
         DungeonCatalog.FloorDef floor = definition.floors().get(floorIndex);
         if (floor.branchRooms().isEmpty()) {
             return;
         }
-        branchUsed = true;
+        branchUsedFloor = floorIndex;
         ServerLevel level = server.getLevel(DungeonManager.RIFT_DIMENSION);
         if (level != null && branchMarker != null) {
             DungeonCatalog.RoomTemplate mainTemplate = DungeonCatalog.room(definition.floors().get(floorIndex).rooms().get(0));
@@ -525,7 +527,7 @@ final class DungeonSession {
     }
 
     private void openBranchTrial(MinecraftServer server, ServerPlayer player) {
-        if (!branchRoom || finished) {
+        if (!branchRoom || finished || awaitingDeathExit) {
             return;
         }
         if (branchDecisionPending.add(player.getUUID())) {
@@ -534,7 +536,7 @@ final class DungeonSession {
     }
 
     void handleBranchTrialResponse(MinecraftServer server, ServerPlayer player, boolean accept) {
-        if (!branchRoom || finished || !branchDecisionPending.remove(player.getUUID())) {
+        if (!branchRoom || finished || awaitingDeathExit || !branchDecisionPending.remove(player.getUUID())) {
             return;
         }
         if (accept) {
@@ -726,7 +728,7 @@ final class DungeonSession {
     // --------------------------------------------------------------------- 每 tick 驱动
 
     void tick(MinecraftServer server) {
-        if (finished) {
+        if (finished || awaitingDeathExit) {
             return;
         }
         ServerLevel level = server.getLevel(DungeonManager.RIFT_DIMENSION);
@@ -945,7 +947,7 @@ final class DungeonSession {
     // --------------------------------------------------------------------- 倒地与复活
 
     void onPlayerDeath(MinecraftServer server, ServerPlayer player) {
-        if (finished || !members.contains(player.getUUID())) {
+        if (finished || awaitingDeathExit || !members.contains(player.getUUID())) {
             return;
         }
         if (downed.containsKey(player.getUUID())) {
@@ -1073,32 +1075,58 @@ final class DungeonSession {
     // --------------------------------------------------------------------- 结算与退出
 
     void abandon(MinecraftServer server) {
+        if (finished || awaitingDeathExit) {
+            return;
+        }
         // 主动放弃按死亡处理
         for (UUID id : members) {
             deaths.merge(id, 1, Integer::sum);
         }
-        finish(server, false, true);
+        beginDeathSettlement(server);
     }
 
     void onLogout(MinecraftServer server, ServerPlayer player) {
-        DownedState state = downed.remove(player.getUUID());
+        UUID playerId = player.getUUID();
+        DownedState state = downed.remove(playerId);
         if (state != null) {
             player.setInvulnerable(state.wasInvulnerable());
             player.setGameMode(state.originalGameMode() == null ? GameType.SURVIVAL : state.originalGameMode());
+        } else {
+            Boolean wasInvulnerable = settlementInvulnerable.remove(playerId);
+            if (wasInvulnerable != null) {
+                player.setInvulnerable(wasInvulnerable);
+            }
         }
-        members.remove(player.getUUID());
-        portalHold.remove(player.getUUID());
+        pendingSettlement.remove(playerId);
+        members.remove(playerId);
+        portalHold.remove(playerId);
         if (members.isEmpty()) {
             removeBossBar(server);
             finished = true;
             DungeonManager.unregister(this);
+        } else if (awaitingDeathExit) {
+            boolean anyPending = false;
+            for (UUID id : members) {
+                if (pendingSettlement.containsKey(id)) {
+                    anyPending = true;
+                    break;
+                }
+            }
+            if (!anyPending) {
+                finished = true;
+                DungeonManager.unregister(this);
+            }
         } else if (aliveMembers(server).isEmpty() && !downed.isEmpty()) {
-            finish(server, false, true);
+            beginDeathSettlement(server);
         }
     }
 
     void finish(MinecraftServer server, boolean cleared, boolean deathExit) {
         if (finished) {
+            return;
+        }
+        if (deathExit && !cleared) {
+            beginDeathSettlement(server);
             return;
         }
         finished = true;
@@ -1127,6 +1155,82 @@ final class DungeonSession {
             teleportOut(server, player);
         }
         DungeonManager.unregister(this);
+    }
+
+    /** 死亡/团灭/主动放弃：先停留并弹出结算界面，玩家点击退出后才结算经验、施加惩罚并传回。 */
+    private void beginDeathSettlement(MinecraftServer server) {
+        if (finished || awaitingDeathExit) {
+            return;
+        }
+        awaitingDeathExit = true;
+        removeBossBar(server);
+        branchDecisionPending.clear();
+        portalHold.clear();
+        telegraphEndTick = 0;
+        activeSkill = null;
+        List<ServerPlayer> online = onlineMembers(server);
+        if (online.isEmpty()) {
+            finished = true;
+            pendingSettlement.clear();
+            settlementInvulnerable.clear();
+            DungeonManager.unregister(this);
+            return;
+        }
+        for (ServerPlayer player : online) {
+            UUID id = player.getUUID();
+            int deathCount = deaths.getOrDefault(id, 0);
+            int cappedDeaths = Math.min(4, deathCount);
+            int penaltyPercent = cappedDeaths * 5;
+            int exp = totalExp > 0 ? (int) Math.round(totalExp * (1.0 - 0.05 * cappedDeaths)) : 0;
+            pendingSettlement.put(id, new PendingSettlement(exp, deathCount, penaltyPercent));
+            if (!downed.containsKey(id)) {
+                settlementInvulnerable.put(id, player.isInvulnerable());
+                player.setInvulnerable(true);
+            }
+            DungeonNetwork.sendDeathSettlement(player, exp, deathCount, penaltyPercent);
+        }
+    }
+
+    void confirmDeathExit(MinecraftServer server, ServerPlayer player) {
+        UUID id = player.getUUID();
+        if (!awaitingDeathExit || finished || !members.contains(id)) {
+            return;
+        }
+        PendingSettlement settlement = pendingSettlement.remove(id);
+        if (settlement == null) {
+            return;
+        }
+        DownedState state = downed.remove(id);
+        reviveChannels.remove(id);
+        if (state != null) {
+            player.setInvulnerable(state.wasInvulnerable());
+            player.setGameMode(state.originalGameMode() == null ? GameType.SURVIVAL : state.originalGameMode());
+        } else {
+            Boolean wasInvulnerable = settlementInvulnerable.remove(id);
+            if (wasInvulnerable != null) {
+                player.setInvulnerable(wasInvulnerable);
+            }
+        }
+        clearBranchEffects(player);
+        if (settlement.exp() > 0) {
+            PlayerProgressData progress = PlayerProgressData.get(server);
+            int levels = progress.addRiftExp(id, settlement.exp());
+            if (levels > 0) {
+                player.displayClientMessage(Component.translatable("message.riftcharms.dungeon.level_up",
+                        progress.getRiftLevel(id)), false);
+            }
+        }
+        applyDeathPenalty(player);
+        teleportOut(server, player);
+        members.remove(id);
+        portalHold.remove(id);
+        settlementInvulnerable.remove(id);
+        DungeonManager.unregisterPlayer(this, id);
+        if (members.isEmpty()) {
+            finished = true;
+            pendingSettlement.clear();
+            DungeonManager.unregister(this);
+        }
     }
 
     private void applyDeathPenalty(ServerPlayer player) {
