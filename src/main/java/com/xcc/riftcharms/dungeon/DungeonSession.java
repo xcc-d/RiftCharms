@@ -456,11 +456,9 @@ final class DungeonSession {
         if (floor.branch() && branchPortalPoint != null) {
             boolean hasBranch = !floor.branchRooms().isEmpty();
             broadcast(Component.translatable(hasBranch ? "message.riftcharms.dungeon.floor_cleared_branch"
-                    : "message.riftcharms.dungeon.floor_cleared",
-                    floor.expReward() > 0 ? (int) Math.round(floor.expReward() * difficulty.expMultiplier()) : 0));
+                    : "message.riftcharms.dungeon.floor_cleared"));
         } else {
-            broadcast(Component.translatable("message.riftcharms.dungeon.floor_cleared",
-                    floor.expReward() > 0 ? (int) Math.round(floor.expReward() * difficulty.expMultiplier()) : 0));
+            broadcast(Component.translatable("message.riftcharms.dungeon.floor_cleared"));
         }
     }
 
