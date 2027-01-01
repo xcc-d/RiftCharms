@@ -62,7 +62,7 @@ public final class TalentNetwork {
             context.enqueueWork(() -> {
                 ServerPlayer player = context.getSender();
                 if (player != null && player.getServer() != null) {
-                    CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), buildSnapshot(player));
+                    sendSnapshot(player);
                 }
             });
             context.setPacketHandled(true);
@@ -100,10 +100,17 @@ public final class TalentNetwork {
                     default -> {
                     }
                 }
-                CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), buildSnapshot(player));
+                sendSnapshot(player);
             });
             context.setPacketHandled(true);
         }
+    }
+
+    private static void sendSnapshot(ServerPlayer player) {
+        Snapshot snapshot = buildSnapshot(player);
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new SnapshotMessage(
+                snapshot.level(), snapshot.exp(), snapshot.expToNext(), snapshot.maxLevel(), snapshot.talentPoints(),
+                snapshot.talents(), snapshot.milestones()));
     }
 
     private static void allocate(ServerPlayer player, PlayerProgressData data, ResourceLocation talentId) {

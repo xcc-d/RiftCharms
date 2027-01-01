@@ -22,7 +22,7 @@ import net.minecraftforge.network.simple.SimpleChannel;
 /** 副本组队邀请、入场、战利品结算与放弃等网络消息（协议版本 2）。 */
 public final class DungeonNetwork {
 
-    private static final String PROTOCOL_VERSION = "2";
+    private static final String PROTOCOL_VERSION = "4";
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(RiftCharms.MODID, "dungeon"),
             () -> PROTOCOL_VERSION, PROTOCOL_VERSION::equals, PROTOCOL_VERSION::equals);
@@ -211,6 +211,72 @@ public final class DungeonNetwork {
         }
     }
 
+    public record OpenBranchTrialMessage() {
+        public void encode(FriendlyByteBuf buffer) {
+        }
+
+        public static OpenBranchTrialMessage decode(FriendlyByteBuf buffer) {
+            return new OpenBranchTrialMessage();
+        }
+
+        public static void handle(OpenBranchTrialMessage message, Supplier<NetworkEvent.Context> contextSupplier) {
+            NetworkEvent.Context context = contextSupplier.get();
+            context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
+                    () -> () -> com.xcc.riftcharms.client.DungeonClientHooks.openBranchTrial()));
+            context.setPacketHandled(true);
+        }
+    }
+
+    public record BranchTrialResponseMessage(boolean accept) {
+        public void encode(FriendlyByteBuf buffer) {
+            buffer.writeBoolean(accept);
+        }
+
+        public static BranchTrialResponseMessage decode(FriendlyByteBuf buffer) {
+            return new BranchTrialResponseMessage(buffer.readBoolean());
+        }
+
+        public static void handle(BranchTrialResponseMessage message, Supplier<NetworkEvent.Context> contextSupplier) {
+            NetworkEvent.Context context = contextSupplier.get();
+            context.enqueueWork(() -> {
+                ServerPlayer player = context.getSender();
+                if (player != null && player.getServer() != null) {
+                    DungeonManager.handleBranchTrialResponse(player.getServer(), player, message.accept());
+                }
+            });
+            context.setPacketHandled(true);
+        }
+    }
+
+    public record BossTelegraphMessage(String type, double x, double y, double z, float dirX, float dirZ,
+                                       float radius, float length, float angleDegrees, int durationTicks) {
+        public void encode(FriendlyByteBuf buffer) {
+            buffer.writeUtf(type);
+            buffer.writeDouble(x);
+            buffer.writeDouble(y);
+            buffer.writeDouble(z);
+            buffer.writeFloat(dirX);
+            buffer.writeFloat(dirZ);
+            buffer.writeFloat(radius);
+            buffer.writeFloat(length);
+            buffer.writeFloat(angleDegrees);
+            buffer.writeVarInt(durationTicks);
+        }
+
+        public static BossTelegraphMessage decode(FriendlyByteBuf buffer) {
+            return new BossTelegraphMessage(buffer.readUtf(), buffer.readDouble(), buffer.readDouble(),
+                    buffer.readDouble(), buffer.readFloat(), buffer.readFloat(), buffer.readFloat(),
+                    buffer.readFloat(), buffer.readFloat(), buffer.readVarInt());
+        }
+
+        public static void handle(BossTelegraphMessage message, Supplier<NetworkEvent.Context> contextSupplier) {
+            NetworkEvent.Context context = contextSupplier.get();
+            context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
+                    () -> () -> com.xcc.riftcharms.client.BossTelegraphClientState.accept(message)));
+            context.setPacketHandled(true);
+        }
+    }
+
     public static void register() {
         CHANNEL.registerMessage(0, PartyLobbyMessage.class, PartyLobbyMessage::encode, PartyLobbyMessage::decode,
                 PartyLobbyMessage::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
@@ -229,6 +295,15 @@ public final class DungeonNetwork {
                 Optional.of(NetworkDirection.PLAY_TO_SERVER));
         CHANNEL.registerMessage(6, CancelPartyMessage.class, CancelPartyMessage::encode, CancelPartyMessage::decode,
                 CancelPartyMessage::handle, Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(7, OpenBranchTrialMessage.class, OpenBranchTrialMessage::encode,
+                OpenBranchTrialMessage::decode, OpenBranchTrialMessage::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(8, BranchTrialResponseMessage.class, BranchTrialResponseMessage::encode,
+                BranchTrialResponseMessage::decode, BranchTrialResponseMessage::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(9, BossTelegraphMessage.class, BossTelegraphMessage::encode,
+                BossTelegraphMessage::decode, BossTelegraphMessage::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
     }
 
     public static void sendPartyLobby(ServerPlayer player, String dungeonId, int recommendedLevel,
@@ -249,6 +324,21 @@ public final class DungeonNetwork {
 
     public static void sendCancelParty() {
         CHANNEL.sendToServer(new CancelPartyMessage());
+    }
+
+    public static void sendBranchTrial(ServerPlayer player) {
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new OpenBranchTrialMessage());
+    }
+
+    public static void sendBranchTrialResponse(boolean accept) {
+        CHANNEL.sendToServer(new BranchTrialResponseMessage(accept));
+    }
+
+    public static void sendBossTelegraph(ServerPlayer player, String type, double x, double y, double z,
+                                         float dirX, float dirZ, float radius, float length, float angleDegrees,
+                                         int durationTicks) {
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new BossTelegraphMessage(type, x, y, z,
+                dirX, dirZ, radius, length, angleDegrees, durationTicks));
     }
 
     public static void sendEnter(String difficulty) {

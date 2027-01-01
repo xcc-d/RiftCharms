@@ -462,6 +462,14 @@ public final class DungeonManager {
         }
     }
 
+    public static void handleBranchTrialResponse(MinecraftServer server, ServerPlayer player, boolean accept) {
+        lastServer = server;
+        DungeonSession session = sessionOf(player.getUUID());
+        if (session != null) {
+            session.handleBranchTrialResponse(server, player, accept);
+        }
+    }
+
     public static void onPortalBlock(MinecraftServer server, ServerPlayer player, BlockPos pos) {
         lastServer = server;
         DungeonSession session = sessionOf(player.getUUID());

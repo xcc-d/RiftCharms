@@ -42,6 +42,10 @@ public final class DungeonClientHooks {
         }
     }
 
+    public static void openBranchTrial() {
+        Minecraft.getInstance().setScreen(new BranchTrialScreen());
+    }
+
     public static void openLoot(List<DungeonNetwork.LootLine> loot) {
         Minecraft.getInstance().setScreen(new LootResultScreen(loot));
     }

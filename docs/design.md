@@ -136,7 +136,7 @@
 
 ### D6.2 楼层推进与分支（6 层爬塔，不做平面迷宫）
 - 默认 6 层：1/3/5 层战斗，2/4 层战斗后可选独立分支，6 层 Boss；清空当前层怪物后出现传送点（磁石标记，站立 12 tick 或右键触发），解锁下一层
-- 2/4 层清房后同时出现「前进」与「分支」传送点：分支是独立房间（不影响主路线），进入分支后踩祭坛接受试炼（正负并存，例如获得力量 I 与虚弱 I，并得到裂隙残晶），或踩中间标记跳过；无论是否接受都返回主路线入口；每局分支只能进入一次
+- 2/4 层清房后同时出现「前进」与「分支」传送点：分支是独立房间（不影响主路线），进入分支后踩祭坛弹出试炼选择页面（显示正面/负面效果描述，由玩家点击接受或放弃），接受后队伍获得力量 I + 虚弱 I + 裂隙残晶，放弃直接返回，或踩中间标记跳过；无论是否接受都返回主路线入口；每局分支只能进入一次
 - 小怪使用原版生物（按楼层配置），数值按难度与队伍人数动态放大（血量、伤害、数量），并装备随楼层提升的武器/护甲（不掉落）
 - 进本不剥离玩家物品；进入本模组地牢后锁定技能配置（被动/主动装配与预设读取均拒绝，主世界/非本模组地牢世界可自由更改）
 
@@ -154,7 +154,7 @@
 
 ### D6.4 Boss MVP 与预警走位
 - 首个 Boss 占位实现 `riftcharms:rift_guardian`（原版劫掠兽模型 + Boss 血条 + 名称），数值/技能/掉落均在 JSON 中配置
-- 技能支持 `circle` / `cone` / `line` 三类范围；释放前有预警时间（默认 25–30 tick）并用红色粒子标出范围边界，结束时对仍在范围内的存活玩家结算伤害；玩家可走位躲避
+- 技能支持 `circle` / `cone` / `line` 三类范围；释放前有预警时间（默认 25–30 tick），客户端按服务端同步的预警数据在对应地面绘制红色半透明填充区域（随预警脉动，不再发聊天/动作栏文字提示），同时保留粒子边界；结束时对仍在范围内的存活玩家结算伤害；玩家可走位躲避
 - 技能按顺序循环，冷却与预警时间在 Boss JSON 中配置；后续可替换为更复杂 AI 或 GeckoLib 模型
 
 ### D6.5 掉落与共鸣补缺
@@ -417,6 +417,6 @@
   - `bosses/<id>.json`：`entity`、`name_key`、`max_health`、`attack_damage`、`armor`、`speed`、`skills[]`（`type` = `circle`/`cone`/`line`、`radius`、`length`、`angle_degrees`、`telegraph_ticks`、`cooldown_ticks`、`damage`）
   - `progression/player_levels.json`：`max_level`、`talent_points_per_level`、`exp_to_next[]`；`talents/<id>.json`：`name_key`、`max_rank`、`cost_per_rank`、`required_level`、`effects[]`；`talent_milestones/<level>.json`：`level`、`options[]`（`id`、`name_key`、`effects[]`）
 - 进度持久化：`PlayerProgressData` 新增 `rift_level`、`rift_exp`、`talent_points`、`talents`、`milestones` 字段，并纳入状态快照；`SkillEquipResult.LOCKED` 表示地牢内锁定
-- 网络通道：`riftcharms:dungeon` v2（发起者队伍界面快照含难度/倒计时/成员状态、被邀请者准备/拒绝弹窗、确认开始入场、取消邀请、战利品结算弹窗、主动放弃）；`riftcharms:talent` v1（请求快照、分配天赋/洗点/选择里程碑、快照回发）；角色面板第 4 页签为天赋页
+- 网络通道：`riftcharms:dungeon` v4（发起者队伍界面快照含难度/倒计时/成员状态、被邀请者准备/拒绝弹窗、确认开始入场、取消邀请、分支试炼选择与响应、Boss 范围预警同步、战利品结算弹窗、主动放弃）；`riftcharms:talent` v1（请求快照、分配天赋/洗点/选择里程碑、快照回发，服务端统一通过 `SnapshotMessage` 回包）；角色面板第 4 页签为天赋页
 - 小羁绊 MVP 数据：新增 `tag_swift` / `tag_guard` / `tag_focus` 3 个标签、6 件小羁绊饰品（`charm_windstep`、`charm_nimble_ring`、`charm_ironroot`、`charm_stoneheart`、`charm_clear_mind`、`charm_focus_lens`），每个标签 2–3 档阈值且不设 6 档；新增物品 `rift_key`、`rift_shard`
 - 所有等级经验、天赋数值、Boss 血量/伤害、技能冷却与掉落概率均为占位值（待平衡调整）；首次推荐等级为 1

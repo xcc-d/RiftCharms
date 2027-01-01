@@ -236,4 +236,11 @@
   "message.riftcharms.dungeon.invite_expired": "地牢邀请已超时",
   "message.riftcharms.dungeon.invite_cancelled": "地牢邀请已取消",
   "message.riftcharms.dungeon.invite_started": "发起者已开始地牢，正在传送…"
+,
+  "screen.riftcharms.branch_trial.title": "分支试炼：血契",
+  "screen.riftcharms.branch_trial.positive": "正面：获得力量 I（本局有效）与裂隙残晶 ×1",
+  "screen.riftcharms.branch_trial.negative": "负面：获得虚弱 I（本局有效）",
+  "screen.riftcharms.branch_trial.hint": "接受后队伍将获得正负效果并返回主路线",
+  "screen.riftcharms.branch_trial.accept": "接受试炼",
+  "screen.riftcharms.branch_trial.decline": "放弃并返回"
 }

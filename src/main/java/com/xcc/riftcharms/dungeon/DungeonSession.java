@@ -73,6 +73,7 @@ final class DungeonSession {
     final Map<UUID, Integer> portalHold = new HashMap<>();
     private final Map<UUID, DownedState> downed = new LinkedHashMap<>();
     private final Map<UUID, ReviveChannel> reviveChannels = new HashMap<>();
+    private final Set<UUID> branchDecisionPending = new java.util.HashSet<>();
     private final Set<UUID> mobUuids = new LinkedHashSet<>();
     private final Set<UUID> bossPlayers = new LinkedHashSet<>();
     private final int originX;
@@ -215,6 +216,7 @@ final class DungeonSession {
         floorIndex = index;
         branchRoom = branch;
         floorCleared = false;
+        branchDecisionPending.clear();
         mobUuids.clear();
         bossUuid = null;
         activeSkill = null;
@@ -313,8 +315,10 @@ final class DungeonSession {
                         target = (x == 0 && z == 0 || x == width - 1 && z == 0 || x == 0 && z == depth - 1
                                 || x == width - 1 && z == depth - 1 || (x == width / 2 && z == 0))
                                 ? accentState : wallState;
-                    } else if (y == height && inside && (x == 0 || x == width - 1 || z == 0 || z == depth - 1)) {
-                        target = lightState;
+                    } else if (y == height && inside) {
+                        // 完整天花板作为支撑，灯源嵌入天花板网格，避免悬空或掉落
+                        boolean lamp = (x - 2) % 4 == 0 && (z - 2) % 4 == 0;
+                        target = lamp ? lightState : wallState;
                     }
                     level.setBlockAndUpdate(pos, target);
                 }
@@ -443,7 +447,7 @@ final class DungeonSession {
         }
         if (branchRoom) {
             if (pos.equals(branchAcceptMarker)) {
-                acceptBranchEvent(server, player);
+                openBranchTrial(server, player);
             } else if (pos.equals(branchLeaveMarker)) {
                 leaveBranch(server);
             }
@@ -490,6 +494,26 @@ final class DungeonSession {
         loadFloor(server, floorIndex, true);
     }
 
+    private void openBranchTrial(MinecraftServer server, ServerPlayer player) {
+        if (!branchRoom || finished) {
+            return;
+        }
+        if (branchDecisionPending.add(player.getUUID())) {
+            DungeonNetwork.sendBranchTrial(player);
+        }
+    }
+
+    void handleBranchTrialResponse(MinecraftServer server, ServerPlayer player, boolean accept) {
+        if (!branchRoom || finished || !branchDecisionPending.remove(player.getUUID())) {
+            return;
+        }
+        if (accept) {
+            acceptBranchEvent(server, player);
+        } else {
+            leaveBranch(server);
+        }
+    }
+
     private void acceptBranchEvent(MinecraftServer server, ServerPlayer player) {
         // 负面与正面抉择：获得 1 个裂隙残晶，同时获得力量 I 与虚弱 I（本局，离开时清除）
         for (ServerPlayer member : onlineMembers(server)) {
@@ -519,6 +543,7 @@ final class DungeonSession {
         }
         branchAcceptMarker = null;
         branchLeaveMarker = null;
+        branchDecisionPending.clear();
         branchRoom = false;
         floorCleared = true;
         portalHold.clear();
@@ -702,7 +727,7 @@ final class DungeonSession {
             if (hold >= 12) {
                 portalHold.remove(player.getUUID());
                 if (nearAccept) {
-                    acceptBranchEvent(server, player);
+                    openBranchTrial(server, player);
                 } else if (nearLeave) {
                     leaveBranch(server);
                 } else if (nearBranch) {
@@ -761,9 +786,12 @@ final class DungeonSession {
         nextBossAttackTick = now + Math.max(activeSkill.telegraphTicks() + 10, activeSkill.cooldownTicks());
         level.playSound(null, target.getX(), target.getY(), target.getZ(), SoundEvents.BLAZE_SHOOT,
                 SoundSource.HOSTILE, 1.0f, 0.8f);
+        int telegraphTicks = Math.max(5, activeSkill.telegraphTicks());
         for (ServerPlayer member : onlineMembers(server)) {
-            member.displayClientMessage(Component.translatable("message.riftcharms.dungeon.boss_telegraph",
-                    activeSkill.type()), true);
+            DungeonNetwork.sendBossTelegraph(member, activeSkill.type(), telegraphCenter.x, originY + 1.04,
+                    telegraphCenter.z, (float) telegraphDir.x, (float) telegraphDir.z,
+                    (float) activeSkill.radius(), (float) activeSkill.length(),
+                    (float) activeSkill.angleDegrees(), telegraphTicks);
         }
     }
 

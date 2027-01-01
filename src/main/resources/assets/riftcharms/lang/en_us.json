@@ -236,4 +236,11 @@
   "message.riftcharms.dungeon.invite_expired": "The dungeon invite timed out",
   "message.riftcharms.dungeon.invite_cancelled": "The dungeon invite was cancelled",
   "message.riftcharms.dungeon.invite_started": "Leader started the dungeon; teleporting..."
+,
+  "screen.riftcharms.branch_trial.title": "Branch Trial: Blood Pact",
+  "screen.riftcharms.branch_trial.positive": "Boon: Strength I (this run) and Rift Shard x1",
+  "screen.riftcharms.branch_trial.negative": "Bane: Weakness I (this run)",
+  "screen.riftcharms.branch_trial.hint": "Accepting applies both effects to the party and returns to the main path",
+  "screen.riftcharms.branch_trial.accept": "Accept Trial",
+  "screen.riftcharms.branch_trial.decline": "Decline and Return"
 }
