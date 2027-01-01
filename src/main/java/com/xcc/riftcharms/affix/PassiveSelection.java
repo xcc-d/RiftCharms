@@ -82,6 +82,9 @@ public final class PassiveSelection {
         if (server == null) {
             return SkillEquipResult.UNKNOWN_ID;
         }
+        if (com.xcc.riftcharms.dungeon.DungeonManager.isInDungeon(player)) {
+            return SkillEquipResult.LOCKED;
+        }
         PassiveDefinition definition = PassiveCatalog.get(passiveId);
         if (definition == null) {
             return SkillEquipResult.UNKNOWN_ID;
@@ -113,6 +116,9 @@ public final class PassiveSelection {
         MinecraftServer server = player.getServer();
         if (server == null) {
             return SkillEquipResult.UNKNOWN_ID;
+        }
+        if (com.xcc.riftcharms.dungeon.DungeonManager.isInDungeon(player)) {
+            return SkillEquipResult.LOCKED;
         }
         if (PassiveCatalog.get(passiveId) == null) {
             return SkillEquipResult.UNKNOWN_ID;

@@ -137,6 +137,7 @@ final class SkillCommands {
                 Component existing = findSameLevelPassive(player, level);
                 yield Component.translatable("command.riftcharms.skill.fail.same_level", level, existing);
             }
+            case LOCKED -> Component.translatable("command.riftcharms.skill.fail.locked");
             default -> Component.translatable("command.riftcharms.skill.fail.unknown", skillId.toString());
         };
         source.sendFailure(message);

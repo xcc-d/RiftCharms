@@ -1,0 +1,6 @@
+{
+  "thresholds": {
+    "2": [{"type": "attribute", "attribute": "minecraft:generic.armor", "amount": 2.0, "operation": "addition"}],
+    "4": [{"type": "attribute", "attribute": "minecraft:generic.max_health", "amount": 4.0, "operation": "addition"}]
+  }
+}

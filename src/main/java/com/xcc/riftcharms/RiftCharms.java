@@ -48,12 +48,16 @@ public class RiftCharms {
     public RiftCharms() {
         IEventBus modBus = FMLJavaModLoadingContext.get().getModEventBus();
         ModCharmItems.init();
+        com.xcc.riftcharms.dungeon.ModDungeonItems.init();
         ITEMS.register(modBus);
+        com.xcc.riftcharms.dungeon.ModDungeonBlocks.BLOCKS.register(modBus);
         CREATIVE_TABS.register(modBus);
         modBus.addListener(this::addCreativeTabContents);
         com.xcc.riftcharms.tag.TagRuleSync.register();
         com.xcc.riftcharms.tag.CharacterInfoNetwork.register();
         com.xcc.riftcharms.curio.ItemEffectSync.register();
+        com.xcc.riftcharms.dungeon.DungeonNetwork.register();
+        com.xcc.riftcharms.dungeon.TalentNetwork.register();
         net.minecraftforge.fml.ModLoadingContext.get()
                 .registerConfig(ModConfig.Type.COMMON, RiftCharmsConfig.SPEC);
 
@@ -64,6 +68,8 @@ public class RiftCharms {
     private void addCreativeTabContents(BuildCreativeModeTabContentsEvent event) {
         if (event.getTab() == RIFT_CHARMS_TAB.get()) {
             ModCharmItems.ALL.forEach(item -> event.accept(item.get()));
+            event.accept(com.xcc.riftcharms.dungeon.ModDungeonItems.RIFT_KEY.get());
+            event.accept(com.xcc.riftcharms.dungeon.ModDungeonItems.RIFT_SHARD.get());
         }
     }
 }

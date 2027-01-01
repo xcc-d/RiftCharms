@@ -11,6 +11,12 @@
     "riftcharms:charm_fragile_edge",
     "riftcharms:charm_mirror_shard",
     "riftcharms:charm_icicle_loop",
-    "riftcharms:charm_hollow_orb"
+    "riftcharms:charm_hollow_orb",
+    "riftcharms:charm_windstep",
+    "riftcharms:charm_nimble_ring",
+    "riftcharms:charm_ironroot",
+    "riftcharms:charm_stoneheart",
+    "riftcharms:charm_clear_mind",
+    "riftcharms:charm_focus_lens"
   ]
 }

@@ -43,7 +43,13 @@ public final class ActiveSkillSelection {
     }
 
     public static boolean isUnlocked(ServerPlayer player, ActiveSkillDefinition definition) {
-        return ProficiencyManager.getLevel(player, definition.proficiency()) >= definition.level();
+        if (ProficiencyManager.getLevel(player, definition.proficiency()) < definition.level()) {
+            return false;
+        }
+        MinecraftServer server = player.getServer();
+        int riftLevel = server == null ? 1
+                : PlayerProgressData.get(server).getRiftLevel(player.getUUID());
+        return riftLevel >= definition.requiredRiftLevel();
     }
 
     public static boolean isEquipped(ServerPlayer player, ResourceLocation skillId) {
@@ -79,6 +85,9 @@ public final class ActiveSkillSelection {
         if (server == null) {
             return SkillEquipResult.UNKNOWN_ID;
         }
+        if (com.xcc.riftcharms.dungeon.DungeonManager.isInDungeon(player)) {
+            return SkillEquipResult.LOCKED;
+        }
         ActiveSkillDefinition definition = ActiveSkillCatalog.get(skillId);
         if (definition == null) {
             return SkillEquipResult.UNKNOWN_ID;
@@ -103,6 +112,9 @@ public final class ActiveSkillSelection {
         MinecraftServer server = player.getServer();
         if (server == null) {
             return SkillEquipResult.UNKNOWN_ID;
+        }
+        if (com.xcc.riftcharms.dungeon.DungeonManager.isInDungeon(player)) {
+            return SkillEquipResult.LOCKED;
         }
         if (ActiveSkillCatalog.get(skillId) == null) {
             return SkillEquipResult.UNKNOWN_ID;

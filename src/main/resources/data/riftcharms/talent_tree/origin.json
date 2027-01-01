@@ -1,0 +1,15 @@
+{
+  "x": 0,
+  "y": 0,
+  "kind": "start",
+  "name_key": "talent.riftcharms.tree.origin",
+  "description_key": "talent.riftcharms.tree.origin.desc",
+  "cost": 0,
+  "exclusive_group": "",
+  "connections": [
+    "vitality_1",
+    "power_1",
+    "fortune_1"
+  ],
+  "effects": []
+}

@@ -25,6 +25,15 @@ public final class ModTags {
         /** glass_cannon 流派（design D3）。 */
         public static final TagKey<Item> TAG_GLASS_CANNON = create("tag_glass_cannon");
 
+        /** 小羁绊：疾行（2/3 档）。 */
+        public static final TagKey<Item> TAG_SWIFT = create("tag_swift");
+
+        /** 小羁绊：守御（2/4 档）。 */
+        public static final TagKey<Item> TAG_GUARD = create("tag_guard");
+
+        /** 小羁绊：专注（2/3/4 档）。 */
+        public static final TagKey<Item> TAG_FOCUS = create("tag_focus");
+
         /** Curios 槽位校验标签：允许佩戴到 {@code rift_charm} 槽位的物品（roadmap P0-T02）。 */
         public static final TagKey<Item> CURIO_RIFT_CHARM =
                 ItemTags.create(new ResourceLocation("curios", "rift_charm"));

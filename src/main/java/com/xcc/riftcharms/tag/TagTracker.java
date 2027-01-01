@@ -171,7 +171,8 @@ public final class TagTracker {
         return Map.copyOf(counts);
     }
 
-    private static boolean isRiftCharmTag(TagKey<Item> tag) {
+    /** 是否为共鸣标签（{@code riftcharms:tag_*}）。 */
+    public static boolean isRiftCharmTag(TagKey<Item> tag) {
         ResourceLocation id = tag.location();
         return RiftCharms.MODID.equals(id.getNamespace()) && id.getPath().startsWith("tag_");
     }

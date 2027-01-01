@@ -1,0 +1,21 @@
+{
+  "x": -165,
+  "y": -35,
+  "kind": "minor",
+  "name_key": "talent.riftcharms.tree.vitality_minor",
+  "description_key": "",
+  "cost": 1,
+  "exclusive_group": "",
+  "connections": [
+    "vitality_3",
+    "titan_heart"
+  ],
+  "effects": [
+    {
+      "type": "attribute",
+      "attribute": "minecraft:generic.max_health",
+      "amount": 3.0,
+      "operation": "addition"
+    }
+  ]
+}

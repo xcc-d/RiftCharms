@@ -37,12 +37,23 @@ public final class ModCharmItems {
     public static final RegistryObject<Item> CHARM_ICICLE_LOOP = register("charm_icicle_loop");
     public static final RegistryObject<Item> CHARM_HOLLOW_ORB = register("charm_hollow_orb");
 
+    // 小羁绊标签饰品（无大流派标签，前期 Boss 掉落池）
+    public static final RegistryObject<Item> CHARM_WINDSTEP = register("charm_windstep");
+    public static final RegistryObject<Item> CHARM_NIMBLE_RING = register("charm_nimble_ring");
+    public static final RegistryObject<Item> CHARM_IRONROOT = register("charm_ironroot");
+    public static final RegistryObject<Item> CHARM_STONEHEART = register("charm_stoneheart");
+    public static final RegistryObject<Item> CHARM_CLEAR_MIND = register("charm_clear_mind");
+    public static final RegistryObject<Item> CHARM_FOCUS_LENS = register("charm_focus_lens");
+
     /** 全部饰品，供创造标签页等遍历使用。 */
     public static final List<RegistryObject<Item>> ALL = List.of(
             CHARM_EMBERFANG, CHARM_BLOODOATH, CHARM_ASHEN_CLEAVER,
             CHARM_WOLFHEART, CHARM_RUBY_RAGE, CHARM_BONE_TOTEM,
             CHARM_GLASSHEART, CHARM_SHATTERPRISM, CHARM_FRAGILE_EDGE,
-            CHARM_MIRROR_SHARD, CHARM_ICICLE_LOOP, CHARM_HOLLOW_ORB
+            CHARM_MIRROR_SHARD, CHARM_ICICLE_LOOP, CHARM_HOLLOW_ORB,
+            CHARM_WINDSTEP, CHARM_NIMBLE_RING,
+            CHARM_IRONROOT, CHARM_STONEHEART,
+            CHARM_CLEAR_MIND, CHARM_FOCUS_LENS
     );
 
     private static RegistryObject<Item> register(String name) {

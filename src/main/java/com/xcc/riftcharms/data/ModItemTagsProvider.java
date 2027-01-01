@@ -47,6 +47,19 @@ public class ModItemTagsProvider extends ItemTagsProvider {
                 ModCharmItems.CHARM_HOLLOW_ORB.get()
         );
 
+        tag(ModTags.Items.TAG_SWIFT).add(
+                ModCharmItems.CHARM_WINDSTEP.get(),
+                ModCharmItems.CHARM_NIMBLE_RING.get()
+        );
+        tag(ModTags.Items.TAG_GUARD).add(
+                ModCharmItems.CHARM_IRONROOT.get(),
+                ModCharmItems.CHARM_STONEHEART.get()
+        );
+        tag(ModTags.Items.TAG_FOCUS).add(
+                ModCharmItems.CHARM_CLEAR_MIND.get(),
+                ModCharmItems.CHARM_FOCUS_LENS.get()
+        );
+
         // Curios 槽位校验标签：切片饰品全部可佩戴到 rift_charm 槽位（roadmap P0-T02）
         tag(ModTags.Items.CURIO_RIFT_CHARM).add(
                 ModCharmItems.ALL.stream().map(RegistryObject::get).toArray(Item[]::new)

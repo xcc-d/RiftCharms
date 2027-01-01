@@ -1,0 +1,21 @@
+{
+  "x": 48,
+  "y": 108,
+  "kind": "keystone",
+  "name_key": "milestone.riftcharms.lucky_star",
+  "description_key": "talent.riftcharms.tree.lucky_star.desc",
+  "cost": 1,
+  "exclusive_group": "milestone_5",
+  "connections": [
+    "fortune_3",
+    "fortune_4"
+  ],
+  "effects": [
+    {
+      "type": "attribute",
+      "attribute": "minecraft:generic.luck",
+      "amount": 2.0,
+      "operation": "addition"
+    }
+  ]
+}

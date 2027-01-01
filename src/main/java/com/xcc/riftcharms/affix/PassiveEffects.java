@@ -24,7 +24,13 @@ public final class PassiveEffects {
     }
 
     public static boolean isUnlocked(ServerPlayer player, PassiveDefinition definition) {
-        return ProficiencyManager.getLevel(player, definition.proficiency()) >= definition.level();
+        if (ProficiencyManager.getLevel(player, definition.proficiency()) < definition.level()) {
+            return false;
+        }
+        MinecraftServer server = player.getServer();
+        int riftLevel = server == null ? 1
+                : PlayerProgressData.get(server).getRiftLevel(player.getUUID());
+        return riftLevel >= definition.requiredRiftLevel();
     }
 
     public static List<ActiveEffect> activeEffects(ServerPlayer player) {

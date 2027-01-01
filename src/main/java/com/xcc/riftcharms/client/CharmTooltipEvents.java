@@ -1,8 +1,11 @@
 package com.xcc.riftcharms.client;
 
 import com.xcc.riftcharms.RiftCharms;
+import com.xcc.riftcharms.tag.TagTracker;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.List;
+import java.util.stream.Collectors;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.Font;
@@ -35,6 +38,23 @@ public final class CharmTooltipEvents {
             return;
         }
         ResourceLocation itemId = BuiltInRegistries.ITEM.getKey(stack.getItem());
+        List<Component> resonanceTags = stack.getTags()
+                .filter(TagTracker::isRiftCharmTag)
+                .sorted(Comparator.comparing(tag -> tag.location().getPath()))
+                .map(tag -> Component.translatable("tag." + tag.location().getNamespace() + "."
+                        + tag.location().getPath()))
+                .collect(Collectors.toList());
+        if (!resonanceTags.isEmpty()) {
+            net.minecraft.network.chat.MutableComponent joined = Component.empty();
+            for (int i = 0; i < resonanceTags.size(); i++) {
+                if (i > 0) {
+                    joined.append("、");
+                }
+                joined.append(resonanceTags.get(i));
+            }
+            event.getToolTip().add(Component.translatable("tooltip.riftcharms.resonance", joined)
+                    .withStyle(ChatFormatting.AQUA));
+        }
         List<Component> effects = ItemEffectClientState.effects(itemId);
         if (effects.isEmpty()) {
             return;

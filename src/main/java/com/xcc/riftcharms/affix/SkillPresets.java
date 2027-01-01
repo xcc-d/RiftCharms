@@ -40,6 +40,9 @@ public final class SkillPresets {
     }
 
     public static boolean load(ServerPlayer player, int presetId) {
+        if (com.xcc.riftcharms.dungeon.DungeonManager.isInDungeon(player)) {
+            return false;
+        }
         MinecraftServer server = player.getServer();
         if (server == null) {
             return false;

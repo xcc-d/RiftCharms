@@ -1,0 +1,22 @@
+{
+  "x": 0,
+  "y": 42,
+  "kind": "minor",
+  "name_key": "talent.riftcharms.tree.fortune_minor",
+  "description_key": "",
+  "cost": 1,
+  "exclusive_group": "",
+  "connections": [
+    "origin",
+    "fortune_2",
+    "fortune_3"
+  ],
+  "effects": [
+    {
+      "type": "attribute",
+      "attribute": "minecraft:generic.luck",
+      "amount": 1.0,
+      "operation": "addition"
+    }
+  ]
+}

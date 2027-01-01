@@ -1,0 +1,20 @@
+{
+  "x": -205,
+  "y": -35,
+  "kind": "keystone",
+  "name_key": "milestone.riftcharms.titan_heart",
+  "description_key": "talent.riftcharms.tree.titan_heart.desc",
+  "cost": 1,
+  "exclusive_group": "milestone_10",
+  "connections": [
+    "vitality_4"
+  ],
+  "effects": [
+    {
+      "type": "attribute",
+      "attribute": "minecraft:generic.max_health",
+      "amount": 10.0,
+      "operation": "addition"
+    }
+  ]
+}

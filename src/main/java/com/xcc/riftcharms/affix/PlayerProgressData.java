@@ -1,5 +1,6 @@
 package com.xcc.riftcharms.affix;
 
+import com.xcc.riftcharms.dungeon.ProgressionCatalog;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.HashSet;
@@ -47,7 +48,11 @@ public final class PlayerProgressData extends SavedData {
                                  Map<ResourceLocation, Integer> bondBonuses,
                                  int passiveSlotBonus,
                                  int activeSlotBonus,
-                                 int charmSlots) {
+                                 int charmSlots,
+                                 int riftLevel,
+                                 int riftExp,
+                                 int talentPoints,
+                                 Map<ResourceLocation, Integer> allocatedTalents) {
 
         public PlayerSnapshot {
             proficiency = Map.copyOf(proficiency);
@@ -55,6 +60,7 @@ public final class PlayerProgressData extends SavedData {
             actives = List.copyOf(actives);
             presets = List.copyOf(presets);
             bondBonuses = Map.copyOf(bondBonuses);
+            allocatedTalents = Map.copyOf(allocatedTalents);
         }
     }
 
@@ -70,6 +76,13 @@ public final class PlayerProgressData extends SavedData {
     private final Map<UUID, Integer> activeSlotBonuses = new HashMap<>();
     /** 调试快照：每名玩家最多一份。 */
     private final Map<UUID, PlayerSnapshot> snapshots = new HashMap<>();
+    /** 副本等级与经验（初始 1 级 / 0 经验）。 */
+    private final Map<UUID, Integer> riftLevels = new HashMap<>();
+    private final Map<UUID, Integer> riftExp = new HashMap<>();
+    /** 未使用天赋点。 */
+    private final Map<UUID, Integer> talentPoints = new HashMap<>();
+    /** 已分配天赋树节点：节点 id -> 1（保留映射形式兼容快照与旧存档）。 */
+    private final Map<UUID, Map<ResourceLocation, Integer>> allocatedTalents = new HashMap<>();
 
     public static PlayerProgressData get(MinecraftServer server) {
         return server.overworld().getDataStorage()
@@ -118,6 +131,28 @@ public final class PlayerProgressData extends SavedData {
             if (playerTag.contains("snapshot", Tag.TAG_COMPOUND)) {
                 data.snapshots.put(playerId, readSnapshot(playerTag.getCompound("snapshot")));
             }
+            if (playerTag.contains("rift_level", Tag.TAG_INT)) {
+                int level = Math.max(1, playerTag.getInt("rift_level"));
+                if (level != 1) {
+                    data.riftLevels.put(playerId, level);
+                }
+            }
+            if (playerTag.contains("rift_exp", Tag.TAG_INT)) {
+                int exp = Math.max(0, playerTag.getInt("rift_exp"));
+                if (exp != 0) {
+                    data.riftExp.put(playerId, exp);
+                }
+            }
+            if (playerTag.contains("talent_points", Tag.TAG_INT)) {
+                int points = Math.max(0, playerTag.getInt("talent_points"));
+                if (points != 0) {
+                    data.talentPoints.put(playerId, points);
+                }
+            }
+            Map<ResourceLocation, Integer> loadedTalents = readProficiency(playerTag.getCompound("talents"));
+            if (!loadedTalents.isEmpty()) {
+                data.allocatedTalents.put(playerId, new HashMap<>(loadedTalents));
+            }
         }
         return data;
     }
@@ -133,6 +168,10 @@ public final class PlayerProgressData extends SavedData {
         playerIds.addAll(passiveSlotBonuses.keySet());
         playerIds.addAll(activeSlotBonuses.keySet());
         playerIds.addAll(snapshots.keySet());
+        playerIds.addAll(riftLevels.keySet());
+        playerIds.addAll(riftExp.keySet());
+        playerIds.addAll(talentPoints.keySet());
+        playerIds.addAll(allocatedTalents.keySet());
 
         ListTag players = new ListTag();
         for (UUID playerId : playerIds) {
@@ -169,6 +208,22 @@ public final class PlayerProgressData extends SavedData {
             PlayerSnapshot snapshot = snapshots.get(playerId);
             if (snapshot != null) {
                 playerTag.put("snapshot", writeSnapshot(snapshot));
+            }
+            Integer level = riftLevels.get(playerId);
+            if (level != null && level != 1) {
+                playerTag.putInt("rift_level", level);
+            }
+            Integer exp = riftExp.get(playerId);
+            if (exp != null && exp != 0) {
+                playerTag.putInt("rift_exp", exp);
+            }
+            Integer talentPointsValue = talentPoints.get(playerId);
+            if (talentPointsValue != null && talentPointsValue != 0) {
+                playerTag.putInt("talent_points", talentPointsValue);
+            }
+            Map<ResourceLocation, Integer> talents = allocatedTalents.get(playerId);
+            if (talents != null && !talents.isEmpty()) {
+                playerTag.put("talents", saveProficiency(talents));
             }
             if (!playerTag.isEmpty()) {
                 players.add(playerTag);
@@ -401,6 +456,162 @@ public final class PlayerProgressData extends SavedData {
         setDirty();
     }
 
+    public int getRiftLevel(UUID playerId) {
+        int level = riftLevels.getOrDefault(playerId, 1);
+        return Math.max(1, Math.min(ProgressionCatalog.levels().maxLevel(), level));
+    }
+
+    public void setRiftLevel(UUID playerId, int level) {
+        int clamped = Math.max(1, Math.min(ProgressionCatalog.levels().maxLevel(), level));
+        if (clamped == 1) {
+            riftLevels.remove(playerId);
+        } else {
+            riftLevels.put(playerId, clamped);
+        }
+        setDirty();
+    }
+
+    public int getRiftExp(UUID playerId) {
+        return Math.max(0, riftExp.getOrDefault(playerId, 0));
+    }
+
+    public void setRiftExp(UUID playerId, int exp) {
+        int clamped = Math.max(0, exp);
+        if (clamped == 0) {
+            riftExp.remove(playerId);
+        } else {
+            riftExp.put(playerId, clamped);
+        }
+        setDirty();
+    }
+
+    /**
+     * 增加副本经验并自动升级（每级发放配置的天赋点），返回本次提升的等级数。
+     */
+    public int addRiftExp(UUID playerId, int amount) {
+        if (amount <= 0) {
+            return 0;
+        }
+        ProgressionCatalog.LevelDef levels = ProgressionCatalog.levels();
+        int level = getRiftLevel(playerId);
+        if (level >= levels.maxLevel()) {
+            return 0;
+        }
+        int exp = getRiftExp(playerId) + amount;
+        int gained = 0;
+        while (level < levels.maxLevel()) {
+            int needed = Math.max(1, levels.expForNext(level));
+            if (exp < needed) {
+                break;
+            }
+            exp -= needed;
+            level++;
+            gained++;
+            addTalentPoints(playerId, levels.talentPointsPerLevel());
+        }
+        if (level >= levels.maxLevel()) {
+            exp = 0;
+        }
+        setRiftLevel(playerId, level);
+        setRiftExp(playerId, exp);
+        return gained;
+    }
+
+    public int getTalentPoints(UUID playerId) {
+        return Math.max(0, talentPoints.getOrDefault(playerId, 0));
+    }
+
+    public void setTalentPoints(UUID playerId, int points) {
+        int clamped = Math.max(0, points);
+        if (clamped == 0) {
+            talentPoints.remove(playerId);
+        } else {
+            talentPoints.put(playerId, clamped);
+        }
+        setDirty();
+    }
+
+    public void addTalentPoints(UUID playerId, int points) {
+        if (points != 0) {
+            setTalentPoints(playerId, getTalentPoints(playerId) + points);
+        }
+    }
+
+    public Map<ResourceLocation, Integer> getAllocatedTalents(UUID playerId) {
+        Map<ResourceLocation, Integer> map = allocatedTalents.get(playerId);
+        return map == null ? Map.of() : Map.copyOf(map);
+    }
+
+    public int getTalentRank(UUID playerId, ResourceLocation talentId) {
+        Map<ResourceLocation, Integer> map = allocatedTalents.get(playerId);
+        return map == null ? 0 : map.getOrDefault(talentId, 0);
+    }
+
+    public void setTalentRank(UUID playerId, ResourceLocation talentId, int rank) {
+        if (rank <= 0) {
+            Map<ResourceLocation, Integer> map = allocatedTalents.get(playerId);
+            if (map != null) {
+                map.remove(talentId);
+                if (map.isEmpty()) {
+                    allocatedTalents.remove(playerId);
+                }
+            }
+        } else {
+            allocatedTalents.computeIfAbsent(playerId, ignored -> new HashMap<>()).put(talentId, rank);
+        }
+        setDirty();
+    }
+
+    /**
+     * 旧存档迁移：清除非天赋树节点（旧版 {@code vitality/power/fortune} 等）并按旧版 1 点/级全额返还，
+     * 同时忽略旧版 {@code milestones} 字段（里程碑已并入天赋树）。返回本次返还点数。
+     */
+    public int migrateLegacyTalents(UUID playerId) {
+        Map<ResourceLocation, Integer> map = allocatedTalents.get(playerId);
+        if (map == null || map.isEmpty()) {
+            return 0;
+        }
+        int refunded = 0;
+        boolean changed = false;
+        var iterator = map.entrySet().iterator();
+        while (iterator.hasNext()) {
+            Map.Entry<ResourceLocation, Integer> entry = iterator.next();
+            if (ProgressionCatalog.treeNode(entry.getKey()) == null) {
+                refunded += Math.max(0, entry.getValue());
+                iterator.remove();
+                changed = true;
+            }
+        }
+        if (map.isEmpty()) {
+            allocatedTalents.remove(playerId);
+        }
+        if (changed) {
+            if (refunded > 0) {
+                addTalentPoints(playerId, refunded);
+            }
+            setDirty();
+        }
+        return refunded;
+    }
+
+    /** 天赋洗点：清空天赋树并返还已消耗的全部天赋点。 */
+    public int resetTalents(UUID playerId) {
+        int refunded = 0;
+        Map<ResourceLocation, Integer> talents = allocatedTalents.remove(playerId);
+        if (talents != null) {
+            for (Map.Entry<ResourceLocation, Integer> entry : talents.entrySet()) {
+                ProgressionCatalog.TalentNodeDef definition = ProgressionCatalog.treeNode(entry.getKey());
+                int cost = definition == null ? 1 : definition.cost();
+                refunded += Math.max(0, entry.getValue()) * cost;
+            }
+        }
+        if (refunded > 0) {
+            addTalentPoints(playerId, refunded);
+        }
+        setDirty();
+        return refunded;
+    }
+
     /** 清空某玩家全部持久化进度（专精、装配、预设、共鸣加值、栏位加值）；不影响已保存的调试快照。 */
     public void clearPlayer(UUID playerId) {
         proficiency.remove(playerId);
@@ -410,6 +621,10 @@ public final class PlayerProgressData extends SavedData {
         bondBonuses.remove(playerId);
         passiveSlotBonuses.remove(playerId);
         activeSlotBonuses.remove(playerId);
+        riftLevels.remove(playerId);
+        riftExp.remove(playerId);
+        talentPoints.remove(playerId);
+        allocatedTalents.remove(playerId);
         setDirty();
     }
 
@@ -432,7 +647,11 @@ public final class PlayerProgressData extends SavedData {
                 getBondBonuses(playerId),
                 getPassiveSlotBonus(playerId),
                 getActiveSlotBonus(playerId),
-                charmSlots));
+                charmSlots,
+                getRiftLevel(playerId),
+                getRiftExp(playerId),
+                getTalentPoints(playerId),
+                getAllocatedTalents(playerId)));
         setDirty();
     }
 
@@ -499,6 +718,14 @@ public final class PlayerProgressData extends SavedData {
             activeSlotBonuses.remove(playerId);
         } else {
             activeSlotBonuses.put(playerId, snapshot.activeSlotBonus());
+        }
+        setRiftLevel(playerId, snapshot.riftLevel());
+        setRiftExp(playerId, snapshot.riftExp());
+        setTalentPoints(playerId, snapshot.talentPoints());
+        if (snapshot.allocatedTalents().isEmpty()) {
+            allocatedTalents.remove(playerId);
+        } else {
+            allocatedTalents.put(playerId, new HashMap<>(snapshot.allocatedTalents()));
         }
         setDirty();
         return true;
@@ -667,7 +894,11 @@ public final class PlayerProgressData extends SavedData {
                 readBondBonuses(tag.getCompound("bond_bonus")),
                 tag.getInt("passive_slot_bonus"),
                 tag.getInt("active_slot_bonus"),
-                tag.getInt("charm_slots"));
+                tag.getInt("charm_slots"),
+                Math.max(1, tag.getInt("rift_level")),
+                Math.max(0, tag.getInt("rift_exp")),
+                Math.max(0, tag.getInt("talent_points")),
+                readProficiency(tag.getCompound("talents")));
     }
 
     private static CompoundTag writeSnapshot(PlayerSnapshot snapshot) {
@@ -686,6 +917,13 @@ public final class PlayerProgressData extends SavedData {
         tag.putInt("passive_slot_bonus", snapshot.passiveSlotBonus());
         tag.putInt("active_slot_bonus", snapshot.activeSlotBonus());
         tag.putInt("charm_slots", snapshot.charmSlots());
+        tag.putInt("rift_level", snapshot.riftLevel());
+        tag.putInt("rift_exp", snapshot.riftExp());
+        tag.putInt("talent_points", snapshot.talentPoints());
+        CompoundTag talents = saveProficiency(snapshot.allocatedTalents());
+        if (!talents.isEmpty()) {
+            tag.put("talents", talents);
+        }
         return tag;
     }
 }

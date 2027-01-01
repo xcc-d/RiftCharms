@@ -1,0 +1,21 @@
+{
+  "x": 165,
+  "y": -35,
+  "kind": "minor",
+  "name_key": "talent.riftcharms.tree.power_minor",
+  "description_key": "",
+  "cost": 1,
+  "exclusive_group": "",
+  "connections": [
+    "power_3",
+    "slayer"
+  ],
+  "effects": [
+    {
+      "type": "attribute",
+      "attribute": "minecraft:generic.attack_damage",
+      "amount": 2.0,
+      "operation": "addition"
+    }
+  ]
+}

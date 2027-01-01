@@ -1,0 +1,23 @@
+{
+  "x": -125,
+  "y": -35,
+  "kind": "minor",
+  "name_key": "talent.riftcharms.tree.vitality_armor",
+  "description_key": "",
+  "cost": 1,
+  "exclusive_group": "",
+  "connections": [
+    "vitality_2",
+    "vitality_4",
+    "vitality_notable_2",
+    "iron_will"
+  ],
+  "effects": [
+    {
+      "type": "attribute",
+      "attribute": "minecraft:generic.armor",
+      "amount": 2.0,
+      "operation": "addition"
+    }
+  ]
+}
