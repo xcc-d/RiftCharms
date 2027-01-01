@@ -1,0 +1,6 @@
+{
+  "level_thresholds": [0, 40, 120, 300, 500],
+  "action_points": {
+    "damage_taken": 1.0
+  }
+}

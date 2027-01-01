@@ -1,0 +1,12 @@
+{
+  "proficiency": "riftcharms:endurance",
+  "level": 1,
+  "effects": [
+    {
+      "type": "attribute",
+      "attribute": "minecraft:generic.armor",
+      "amount": 2.0,
+      "operation": "addition"
+    }
+  ]
+}

@@ -1,0 +1,6 @@
+{
+  "level_thresholds": [0, 20, 60, 150, 300],
+  "action_points": {
+    "mine_block": 1.0
+  }
+}
