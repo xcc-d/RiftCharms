@@ -286,7 +286,7 @@
   "screen.riftcharms.death.hint": "You have fallen. This dungeon run is over.",
   "screen.riftcharms.death.exp_title": "Dungeon EXP Settlement",
   "screen.riftcharms.death.exp": "+%s EXP",
-  "screen.riftcharms.death.deaths": "Deaths this run: %s (EXP -%s%%)",
+  "screen.riftcharms.death.deaths": "Deaths this run: %s (failed run EXP -%s%%)",
   "screen.riftcharms.death.penalty_hint": "Click the button below to settle and return to where you entered",
   "screen.riftcharms.death.exit": "Exit Dungeon"
 }

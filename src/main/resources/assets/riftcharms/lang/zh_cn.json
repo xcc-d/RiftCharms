@@ -286,7 +286,7 @@
   "screen.riftcharms.death.hint": "你已倒下，本次副本探索结束。",
   "screen.riftcharms.death.exp_title": "副本经验结算",
   "screen.riftcharms.death.exp": "+%s 经验",
-  "screen.riftcharms.death.deaths": "本局死亡 %s 次（经验 -%s%%）",
+  "screen.riftcharms.death.deaths": "本局死亡 %s 次（未通关经验 -%s%%）",
   "screen.riftcharms.death.penalty_hint": "点击下方按钮结算并返回进入地牢前的位置",
   "screen.riftcharms.death.exit": "退出地牢"
 }

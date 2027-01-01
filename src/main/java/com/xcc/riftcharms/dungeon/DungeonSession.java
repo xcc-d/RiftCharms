@@ -320,22 +320,12 @@ final class DungeonSession {
         return pos;
     }
 
-    /** 生成 4x5 黑曜石框架、2x3 自定义裂隙传送门方块（模型贴图复用原版地狱门）；返回门内左下角锚点。 */
+    /** 生成 1x2 自定义裂隙传送门方块（模型贴图复用原版地狱门，无框架）；返回门内下方锚点。 */
     private BlockPos buildPortal(ServerLevel level, Vec3 point) {
         BlockPos anchor = new BlockPos((int) Math.floor(point.x), originY + 1, (int) Math.floor(point.z));
-        for (int dx = -1; dx <= 2; dx++) {
-            for (int dy = -1; dy <= 3; dy++) {
-                boolean frame = dx == -1 || dx == 2 || dy == -1 || dy == 3;
-                if (frame) {
-                    level.setBlockAndUpdate(anchor.offset(dx, dy, 0), Blocks.OBSIDIAN.defaultBlockState());
-                }
-            }
-        }
-        for (int dx = 0; dx <= 1; dx++) {
-            for (int dy = 0; dy <= 2; dy++) {
-                level.setBlockAndUpdate(anchor.offset(dx, dy, 0),
-                        ModDungeonBlocks.RIFT_PORTAL.get().defaultBlockState());
-            }
+        for (int dy = 0; dy <= 1; dy++) {
+            level.setBlockAndUpdate(anchor.above(dy),
+                    ModDungeonBlocks.RIFT_PORTAL.get().defaultBlockState());
         }
         return anchor;
     }
@@ -344,18 +334,14 @@ final class DungeonSession {
         if (anchor == null) {
             return;
         }
-        for (int dx = -1; dx <= 2; dx++) {
-            for (int dy = -1; dy <= 3; dy++) {
-                BlockPos pos = anchor.offset(dx, dy, 0);
-                level.setBlockAndUpdate(pos, dy == -1 ? currentFloorState : Blocks.AIR.defaultBlockState());
-            }
-        }
+        level.setBlockAndUpdate(anchor, Blocks.AIR.defaultBlockState());
+        level.setBlockAndUpdate(anchor.above(), Blocks.AIR.defaultBlockState());
     }
 
     private boolean inPortalColumn(BlockPos pos, BlockPos anchor) {
         return pos.getZ() == anchor.getZ()
-                && pos.getX() >= anchor.getX() && pos.getX() <= anchor.getX() + 1
-                && pos.getY() >= anchor.getY() && pos.getY() <= anchor.getY() + 2;
+                && pos.getX() == anchor.getX()
+                && pos.getY() >= anchor.getY() && pos.getY() <= anchor.getY() + 1;
     }
 
     private void buildRoom(ServerLevel level, DungeonCatalog.RoomTemplate template, int x0, int z0) {
@@ -827,12 +813,14 @@ final class DungeonSession {
             return;
         }
         if (exitPoint != null && (exitMarker == null
-                || !level.getBlockState(exitMarker).is(ModDungeonBlocks.RIFT_PORTAL.get()))) {
+                || !level.getBlockState(exitMarker).is(ModDungeonBlocks.RIFT_PORTAL.get())
+                || !level.getBlockState(exitMarker.above()).is(ModDungeonBlocks.RIFT_PORTAL.get()))) {
             exitMarker = buildPortal(level, exitPoint);
         }
         if (floor.branch() && branchPortalPoint != null && branchUsedFloor != floorIndex
                 && (branchMarker == null
-                || !level.getBlockState(branchMarker).is(ModDungeonBlocks.RIFT_PORTAL.get()))) {
+                || !level.getBlockState(branchMarker).is(ModDungeonBlocks.RIFT_PORTAL.get())
+                || !level.getBlockState(branchMarker.above()).is(ModDungeonBlocks.RIFT_PORTAL.get()))) {
             branchMarker = buildPortal(level, branchPortalPoint);
         }
     }
@@ -1215,8 +1203,9 @@ final class DungeonSession {
         PlayerProgressData progress = PlayerProgressData.get(server);
         for (ServerPlayer player : membersOnline) {
             int d = Math.min(4, deaths.getOrDefault(player.getUUID(), 0));
+            // 通关结算：多人有死亡但通关时按死亡次数小幅衰减，最低保留 80%
             double factor = 1.0 - 0.05 * d;
-            int exp = cleared || baseExp > 0 ? (int) Math.round(baseExp * factor) : 0;
+            int exp = (cleared || baseExp > 0) ? (int) Math.round(baseExp * factor) : 0;
             if (exp > 0) {
                 int levels = progress.addRiftExp(player.getUUID(), exp);
                 player.displayClientMessage(Component.translatable("message.riftcharms.dungeon.exp_gained",
@@ -1257,9 +1246,9 @@ final class DungeonSession {
         for (ServerPlayer player : online) {
             UUID id = player.getUUID();
             int deathCount = deaths.getOrDefault(id, 0);
-            int cappedDeaths = Math.min(4, deathCount);
-            int penaltyPercent = cappedDeaths * 5;
-            int exp = totalExp > 0 ? (int) Math.round(totalExp * (1.0 - 0.05 * cappedDeaths)) : 0;
+            // 未通关（团灭/单人倒下/主动放弃）：经验仅保留 20%
+            int penaltyPercent = 80;
+            int exp = totalExp > 0 ? (int) Math.round(totalExp * 0.2) : 0;
             pendingSettlement.put(id, new PendingSettlement(exp, deathCount, penaltyPercent));
             if (!downed.containsKey(id)) {
                 settlementInvulnerable.put(id, player.isInvulnerable());

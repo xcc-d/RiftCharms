@@ -41,7 +41,7 @@ public class RiftPortalBlock extends Block {
     @Override
     public BlockState updateShape(BlockState state, Direction direction, BlockState neighborState,
                                   LevelAccessor level, BlockPos pos, BlockPos neighborPos) {
-        // 独立方块：不依赖黑曜石框架做邻居更新，也不会被原版传送门规则移除
+        // 独立方块：不依赖框架或邻居更新，也不会被原版传送门规则移除
         return state;
     }
 
