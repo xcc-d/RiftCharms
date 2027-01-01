@@ -72,6 +72,7 @@ final class DungeonSession {
     final Map<UUID, Integer> deaths = new HashMap<>();
     final Map<UUID, Integer> portalHold = new HashMap<>();
     private final Map<UUID, DownedState> downed = new LinkedHashMap<>();
+    private final Map<UUID, GameType> entryGameModes = new LinkedHashMap<>();
     private final Map<UUID, ReviveChannel> reviveChannels = new HashMap<>();
     private final Set<UUID> branchDecisionPending = new java.util.HashSet<>();
     private final Set<UUID> mobUuids = new LinkedHashSet<>();
@@ -129,6 +130,9 @@ final class DungeonSession {
         for (ServerPlayer player : players) {
             members.add(player.getUUID());
             deaths.put(player.getUUID(), 0);
+            entryGameModes.put(player.getUUID(), player.gameMode.getGameModeForPlayer());
+            // 地牢内统一冒险模式：禁止挖掘/放置方块（另由 DungeonEvents 兜底防爆/防流）
+            player.setGameMode(GameType.ADVENTURE);
         }
     }
 
@@ -1152,6 +1156,11 @@ final class DungeonSession {
             player.setGameMode(state.originalGameMode() == null ? GameType.SURVIVAL : state.originalGameMode());
             claimBossLoot(player);
             teleportOut(server, player);
+        } else if (player != null) {
+            GameType original = entryGameModes.remove(playerId);
+            if (original != null) {
+                player.setGameMode(original);
+            }
         }
         if (members.isEmpty()) {
             removeBossBar(server);
@@ -1166,6 +1175,10 @@ final class DungeonSession {
     }
 
     private void teleportOut(MinecraftServer server, ServerPlayer player) {
+        GameType original = entryGameModes.remove(player.getUUID());
+        if (original != null) {
+            player.setGameMode(original);
+        }
         ServerLevel overworld = server.overworld();
         BlockPos spawn = overworld.getSharedSpawnPos();
         player.teleportTo(overworld, spawn.getX() + 0.5, spawn.getY() + 1.0, spawn.getZ() + 0.5,

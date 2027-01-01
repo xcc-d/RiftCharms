@@ -5,11 +5,16 @@ import net.minecraft.nbt.CompoundTag;
 import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.entity.Entity;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.LevelAccessor;
 import net.minecraftforge.event.AddReloadListenerEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
+import net.minecraftforge.event.entity.living.LivingDestroyBlockEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
+import net.minecraftforge.event.level.BlockEvent;
+import net.minecraftforge.event.level.ExplosionEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
@@ -66,6 +71,52 @@ public final class DungeonEvents {
         if (event.getEntity() instanceof ServerPlayer player && player.getServer() != null
                 && DungeonManager.isInDungeon(player)) {
             DungeonManager.onPortalBlock(player.getServer(), player, event.getPos());
+        }
+    }
+
+    private static boolean isRiftLevel(LevelAccessor level) {
+        return level instanceof Level l && l.dimension().equals(DungeonManager.RIFT_DIMENSION);
+    }
+
+    @SubscribeEvent
+    public static void onBlockBreak(BlockEvent.BreakEvent event) {
+        if (event.getPlayer() != null && event.getPlayer().level().dimension().equals(DungeonManager.RIFT_DIMENSION)) {
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onEntityPlace(BlockEvent.EntityPlaceEvent event) {
+        if (isRiftLevel(event.getLevel())) {
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onFluidPlace(BlockEvent.FluidPlaceBlockEvent event) {
+        if (isRiftLevel(event.getLevel())) {
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onFarmlandTrample(BlockEvent.FarmlandTrampleEvent event) {
+        if (isRiftLevel(event.getLevel())) {
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onLivingDestroyBlock(LivingDestroyBlockEvent event) {
+        if (event.getEntity() != null && isRiftLevel(event.getEntity().level())) {
+            event.setCanceled(true);
+        }
+    }
+
+    @SubscribeEvent
+    public static void onExplosionDetonate(ExplosionEvent.Detonate event) {
+        if (event.getLevel().dimension().equals(DungeonManager.RIFT_DIMENSION)) {
+            event.getAffectedBlocks().clear();
         }
     }
 
