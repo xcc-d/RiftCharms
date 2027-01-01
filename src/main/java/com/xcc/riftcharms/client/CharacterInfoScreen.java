@@ -382,13 +382,14 @@ public class CharacterInfoScreen extends Screen {
         int contentTop = tabY + 30;
         int contentRight = panelLeft + panelWidth - 12;
         int contentBottom = panelTop + panelHeight - 8;
-        switch (activeTab) {
-            case BONDS -> renderBonds(graphics, contentLeft, contentTop, contentRight, contentBottom);
-            case MASTERY -> renderMastery(graphics, contentLeft, contentTop, contentRight, contentBottom);
-            case SKILLS -> renderSkills(graphics, contentLeft, contentTop, contentRight, contentBottom,
-                    mouseX, mouseY);
-        }
-        if (modal != Modal.NONE) {
+        if (modal == Modal.NONE) {
+            switch (activeTab) {
+                case BONDS -> renderBonds(graphics, contentLeft, contentTop, contentRight, contentBottom);
+                case MASTERY -> renderMastery(graphics, contentLeft, contentTop, contentRight, contentBottom);
+                case SKILLS -> renderSkills(graphics, contentLeft, contentTop, contentRight, contentBottom,
+                        mouseX, mouseY);
+            }
+        } else {
             renderModal(graphics, mouseX, mouseY);
         }
     }
@@ -986,13 +987,14 @@ public class CharacterInfoScreen extends Screen {
     }
 
     private void renderPresetListModal(GuiGraphics graphics, int mouseX, int mouseY) {
-        int width = Math.min(380, panelWidth - 16);
-        int height = Math.min(240, panelHeight - 24);
-        int x = (this.width - width) / 2;
-        int y = (this.height - height) / 2;
+        // 预设列表独占内容区，底层技能页在其打开期间不渲染，避免与技能列表重叠
+        int width = Math.max(200, panelWidth - 24);
+        int height = Math.max(150, panelHeight - 62);
+        int x = panelLeft + 12;
+        int y = tabY + 30;
         drawModalFrame(graphics, x, y, width, height);
         graphics.drawCenteredString(this.font, Component.translatable("screen.riftcharms.skills.preset.list_title"),
-                this.width / 2, y + 8, COLOR_TITLE);
+                x + width / 2, y + 8, COLOR_TITLE);
 
         int closeWidth = 44;
         int closeX = x + width - closeWidth - 8;
