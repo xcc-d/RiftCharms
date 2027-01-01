@@ -3,6 +3,7 @@ package com.xcc.riftcharms.tag;
 import com.xcc.riftcharms.RiftCharms;
 import com.xcc.riftcharms.data.RuleType;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ShieldItem;
 import net.minecraftforge.event.AddReloadListenerEvent;
 import net.minecraftforge.event.entity.living.LivingEntityUseItemEvent;
@@ -39,9 +40,13 @@ public final class TagThresholdEvents {
 
     @SubscribeEvent
     public static void onUseItem(LivingEntityUseItemEvent.Start event) {
-        if (event.getEntity() instanceof ServerPlayer player
-                && event.getItem().getItem() instanceof ShieldItem
-                && ThresholdEffectManager.hasRule(player, RuleType.DISABLE_SHIELD)) {
+        if (!(event.getEntity() instanceof Player player) || !(event.getItem().getItem() instanceof ShieldItem)) {
+            return;
+        }
+        boolean disabled = player instanceof ServerPlayer serverPlayer
+                ? ThresholdEffectManager.hasRule(serverPlayer, RuleType.DISABLE_SHIELD)
+                : TagRuleSync.isActiveOnClient(RuleType.DISABLE_SHIELD);
+        if (disabled) {
             event.setCanceled(true);
         }
     }

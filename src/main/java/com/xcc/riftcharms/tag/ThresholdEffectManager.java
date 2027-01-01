@@ -58,6 +58,7 @@ public final class ThresholdEffectManager {
 
         Map<String, DesiredModifier> desired = new LinkedHashMap<>();
         Map<String, ThresholdEffect.Condition> activeConditions = new HashMap<>();
+        int ruleMask = 0;
 
         for (TagThresholds.ActiveEffect activeEffect : active) {
             ThresholdEffect effect = activeEffect.effect();
@@ -72,6 +73,8 @@ public final class ThresholdEffectManager {
                         attributeEffect.attribute(), attribute, modifier));
             } else if (effect instanceof ThresholdEffect.Condition conditionEffect) {
                 activeConditions.put(activeEffect.sourceKey(), conditionEffect);
+            } else if (effect instanceof ThresholdEffect.Rule ruleEffect) {
+                ruleMask |= 1 << ruleEffect.rule().ordinal();
             }
         }
 
@@ -131,6 +134,7 @@ public final class ThresholdEffectManager {
         if (state.permanent.isEmpty() && state.temporary.isEmpty()) {
             STATES.remove(player.getUUID(), state);
         }
+        TagRuleSync.sync(player, ruleMask);
     }
 
     /** 玩家受到伤害后触发所有生效的 {@code on_damaged} 条件效果。 */

@@ -42,6 +42,7 @@ public final class TagTrackerEvents {
         if (event.getEntity() instanceof ServerPlayer player) {
             TagTracker.clear(player.getUUID());
             ThresholdEffectManager.clear(player);
+            TagRuleSync.reset(player.getUUID());
         }
     }
 
