@@ -19,12 +19,74 @@ println "Java: ${providers.systemProperty('java.version').get()}, " +
         "JVM: ${providers.systemProperty('java.vm.version').get()} (${providers.systemProperty('java.vendor').get()}), " +
         "Arch: ${providers.systemProperty('os.arch').get()}"
 
+def mixinSrgFile = layout.buildDirectory.file('mixin/srg2official.srg')
+
+// 开发环境 mixin refmap 重映射用：把 ForgeGradle 的 official -> SRG TSRG 反向转成 SRG -> official 的 .srg
+// （第三方 mod 如 Curios 的 refmap 里存的是 SRG 名，官方 mappings 开发环境需由 Mixin 重映射）
+def generateMixinSrgMap = tasks.register('generateMixinSrgMap') {
+    def tsrg = minecraft.dependency.toSrgFile
+    inputs.file(tsrg)
+    outputs.file(mixinSrgFile)
+    doLast {
+        Object resolved = (tsrg instanceof org.gradle.api.provider.Provider) ? tsrg.get() : tsrg
+        File input = (resolved instanceof File) ? (File) resolved
+                : ((org.gradle.api.file.RegularFile) resolved).getAsFile()
+        File output = mixinSrgFile.get().asFile
+        output.parentFile.mkdirs()
+        new java.util.zip.GZIPInputStream(new FileInputStream(input)).withReader('UTF-8') { reader ->
+            output.withWriter('UTF-8') { writer ->
+                writer.println('# SRG -> official mappings generated from ForgeGradle TSRG')
+                String classL = null
+                String classR = null
+                reader.eachLine { line ->
+                    if (line.isEmpty() || line.startsWith('tsrg2')) {
+                        return
+                    }
+                    if (!line.startsWith('\t')) {
+                        def p = line.split(' ')
+                        if (p.length >= 2) {
+                            classL = p[0]
+                            classR = p[1]
+                        }
+                        return
+                    }
+                    if (line.startsWith('\t\t')) {
+                        return
+                    }
+                    def p = line.substring(1).split(' ')
+                    if (p.length == 2) {
+                        if (p[0] != p[1]) {
+                            writer.println("FD: ${classR}/${p[1]} ${classL}/${p[0]}")
+                        }
+                    } else if (p.length >= 3) {
+                        if (p[0] != p[2]) {
+                            writer.println("MD: ${classR}/${p[2]} ${p[1]} ${classL}/${p[0]} ${p[1]}")
+                        }
+                    }
+                }
+            }
+        }
+    }
+}
+
+sourceSets {
+    main {
+        resources {
+            srcDir 'src/generated/resources'
+        }
+    }
+}
+
 minecraft {
     mappings channel: mapping_channel, version: mapping_version
 
     runs {
         configureEach {
             workingDir.convention layout.projectDirectory.dir('run')
+            // 开发运行环境使用官方 mappings，第三方 mod（如 Curios）的 mixin refmap 为 SRG 名，
+            // 需让 Mixin 按 SRG -> 官方名 的映射重映射，否则 runData/runClient 会在 mixin 应用阶段失败
+            systemProperty 'mixin.env.remapRefMap', 'true'
+            systemProperty 'mixin.env.refMapRemappingFile', mixinSrgFile.get().asFile.absolutePath
         }
 
         register('client') {
@@ -102,6 +164,10 @@ renamer.mappings.from minecraft.dependency.toSrgFile
 // 产出可在生产环境加载的正式 jar（riftcharms-<version>.jar）
 renamer.classes(tasks.named('jar', Jar)) {
     archiveClassifier = ''
+}
+
+tasks.matching { it.name in ['runClient', 'runServer', 'runData'] }.configureEach {
+    dependsOn generateMixinSrgMap
 }
 
 tasks.withType(JavaCompile).configureEach {
