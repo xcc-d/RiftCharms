@@ -1,0 +1,14 @@
+{
+  "entity": "minecraft:ravager",
+  "name_key": "boss.riftcharms.rift_guardian",
+  "max_health": 200.0,
+  "attack_damage": 8.0,
+  "armor": 4.0,
+  "speed": 0.28,
+  "scale": 1.0,
+  "skills": [
+    {"type": "circle", "radius": 4.5, "telegraph_ticks": 30, "cooldown_ticks": 80, "damage": 6.0},
+    {"type": "cone", "radius": 7.0, "angle": 70.0, "telegraph_ticks": 30, "cooldown_ticks": 100, "damage": 5.0},
+    {"type": "line", "length": 12.0, "radius": 1.8, "telegraph_ticks": 25, "cooldown_ticks": 90, "damage": 7.0}
+  ]
+}

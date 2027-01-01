@@ -1,0 +1,78 @@
+{
+  "recommended_level": 1,
+  "floors": [
+    {
+      "type": "combat",
+      "rooms": ["riftcharms:arena_a", "riftcharms:arena_b"],
+      "mobs": [
+        {"entity": "minecraft:zombie", "count": 3, "weight": 1},
+        {"entity": "minecraft:skeleton", "count": 2, "weight": 1}
+      ],
+      "exp": 20
+    },
+    {
+      "type": "combat",
+      "branch": true,
+      "rooms": ["riftcharms:arena_b", "riftcharms:arena_a"],
+      "branch_rooms": ["riftcharms:branch_altar"],
+      "mobs": [
+        {"entity": "minecraft:zombie", "count": 3, "weight": 1},
+        {"entity": "minecraft:husk", "count": 2, "weight": 1}
+      ],
+      "exp": 25
+    },
+    {
+      "type": "combat",
+      "rooms": ["riftcharms:arena_a", "riftcharms:arena_b"],
+      "mobs": [
+        {"entity": "minecraft:stray", "count": 3, "weight": 1},
+        {"entity": "minecraft:spider", "count": 3, "weight": 1}
+      ],
+      "exp": 30
+    },
+    {
+      "type": "combat",
+      "branch": true,
+      "rooms": ["riftcharms:arena_b", "riftcharms:arena_a"],
+      "branch_rooms": ["riftcharms:branch_altar"],
+      "mobs": [
+        {"entity": "minecraft:pillager", "count": 2, "weight": 1},
+        {"entity": "minecraft:vindicator", "count": 2, "weight": 1},
+        {"entity": "minecraft:witch", "count": 1, "weight": 1}
+      ],
+      "exp": 35
+    },
+    {
+      "type": "combat",
+      "rooms": ["riftcharms:arena_a"],
+      "mobs": [
+        {"entity": "minecraft:ravager", "count": 1, "weight": 1},
+        {"entity": "minecraft:pillager", "count": 2, "weight": 1}
+      ],
+      "exp": 45
+    },
+    {
+      "type": "boss",
+      "rooms": ["riftcharms:arena_b"],
+      "mobs": [],
+      "exp": 0
+    }
+  ],
+  "difficulties": {
+    "easy": {"mob_health": 0.8, "mob_damage": 0.8, "loot_multiplier": 0.8, "exp_multiplier": 0.8},
+    "normal": {"mob_health": 1.0, "mob_damage": 1.0, "loot_multiplier": 1.0, "exp_multiplier": 1.0},
+    "hard": {"mob_health": 1.4, "mob_damage": 1.3, "loot_multiplier": 1.4, "exp_multiplier": 1.3}
+  },
+  "boss": "riftcharms:rift_guardian",
+  "boss_loot": [
+    {"item": "riftcharms:rift_shard", "min": 2, "max": 4, "guaranteed": true},
+    {"item": "riftcharms:charm_windstep", "min": 1, "max": 1, "chance": 0.18, "weight": 10},
+    {"item": "riftcharms:charm_nimble_ring", "min": 1, "max": 1, "chance": 0.18, "weight": 10},
+    {"item": "riftcharms:charm_ironroot", "min": 1, "max": 1, "chance": 0.18, "weight": 10},
+    {"item": "riftcharms:charm_stoneheart", "min": 1, "max": 1, "chance": 0.18, "weight": 10},
+    {"item": "riftcharms:charm_clear_mind", "min": 1, "max": 1, "chance": 0.18, "weight": 10},
+    {"item": "riftcharms:charm_focus_lens", "min": 1, "max": 1, "chance": 0.18, "weight": 10}
+  ],
+  "completion_exp": 50,
+  "branch_events": ["blood_pact", "wind_blessing"]
+}

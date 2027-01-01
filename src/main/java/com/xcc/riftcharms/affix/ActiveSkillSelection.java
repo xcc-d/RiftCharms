@@ -79,6 +79,9 @@ public final class ActiveSkillSelection {
         if (server == null) {
             return SkillEquipResult.UNKNOWN_ID;
         }
+        if (com.xcc.riftcharms.dungeon.DungeonManager.isInDungeon(player)) {
+            return SkillEquipResult.LOCKED;
+        }
         ActiveSkillDefinition definition = ActiveSkillCatalog.get(skillId);
         if (definition == null) {
             return SkillEquipResult.UNKNOWN_ID;
@@ -103,6 +106,9 @@ public final class ActiveSkillSelection {
         MinecraftServer server = player.getServer();
         if (server == null) {
             return SkillEquipResult.UNKNOWN_ID;
+        }
+        if (com.xcc.riftcharms.dungeon.DungeonManager.isInDungeon(player)) {
+            return SkillEquipResult.LOCKED;
         }
         if (ActiveSkillCatalog.get(skillId) == null) {
             return SkillEquipResult.UNKNOWN_ID;

@@ -1,0 +1,9 @@
+{
+  "name_key": "talent.riftcharms.fortune",
+  "max_rank": 3,
+  "cost_per_rank": 1,
+  "required_level": 1,
+  "effects": [
+    {"type": "attribute", "attribute": "minecraft:generic.luck", "amount": 1.0, "operation": "addition"}
+  ]
+}

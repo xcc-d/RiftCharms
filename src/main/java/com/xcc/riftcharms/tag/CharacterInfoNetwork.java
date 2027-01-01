@@ -117,7 +117,9 @@ public final class CharacterInfoNetwork {
                     return;
                 }
                 ResourceLocation id = ResourceLocation.tryParse(message.id());
-                if (id != null) {
+                if (com.xcc.riftcharms.dungeon.DungeonManager.isInDungeon(player)) {
+                    player.displayClientMessage(Component.translatable("command.riftcharms.skill.fail.locked"), true);
+                } else if (id != null) {
                     if ("passive".equals(message.kind())) {
                         PassiveSelection.toggle(player, id);
                     } else if ("active".equals(message.kind())) {

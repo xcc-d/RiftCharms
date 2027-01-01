@@ -10,5 +10,7 @@ public enum SkillEquipResult {
     UNKNOWN_ID,
     NOT_UNLOCKED,
     SLOTS_FULL,
-    SAME_LEVEL_CONFLICT
+    SAME_LEVEL_CONFLICT,
+    /** 位于本模组地牢内，技能配置已锁定。 */
+    LOCKED
 }

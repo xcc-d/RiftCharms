@@ -1,5 +1,6 @@
 package com.xcc.riftcharms.client;
 
+import com.xcc.riftcharms.dungeon.TalentNetwork;
 import com.xcc.riftcharms.tag.CharacterInfoNetwork;
 import com.xcc.riftcharms.tag.CharacterInfoNetwork.ActiveSkillLine;
 import com.xcc.riftcharms.tag.CharacterInfoNetwork.MasteryLine;
@@ -37,7 +38,8 @@ public class CharacterInfoScreen extends Screen {
     private enum Tab {
         BONDS("screen.riftcharms.tab.bonds"),
         MASTERY("screen.riftcharms.tab.mastery"),
-        SKILLS("screen.riftcharms.tab.skills");
+        SKILLS("screen.riftcharms.tab.skills"),
+        TALENTS("screen.riftcharms.tab.talents");
 
         private final String translationKey;
 
@@ -90,6 +92,9 @@ public class CharacterInfoScreen extends Screen {
     private record CategoryHit(int x1, int y1, int x2, int y2, String trackId) {
     }
 
+    private record TalentHit(int x1, int y1, int x2, int y2, String action, int level, String id) {
+    }
+
     private record SkillGroup(String trackId, Component trackName, int level, int maxLevel,
                               List<PassiveLine> passives, List<ActiveSkillLine> actives) {
     }
@@ -139,6 +144,7 @@ public class CharacterInfoScreen extends Screen {
     private final List<ModalButtonHit> modalButtonHits = new ArrayList<>();
     private final List<PresetHit> presetHits = new ArrayList<>();
     private final List<CategoryHit> categoryHits = new ArrayList<>();
+    private final List<TalentHit> talentHits = new ArrayList<>();
     private SkillHit draggingSkill;
     private double dragStartX;
     private double dragStartY;
@@ -181,17 +187,27 @@ public class CharacterInfoScreen extends Screen {
         panelTop = (this.height - panelHeight) / 2;
 
         tabY = panelTop + 24;
-        tabWidth = (panelWidth - 32) / 3;
+        tabWidth = (panelWidth - 32) / 4;
         int x = panelLeft + 8;
         for (Tab tab : Tab.values()) {
             Button button = Button.builder(Component.translatable(tab.translationKey),
-                            ignored -> this.activeTab = tab)
+                            ignored -> {
+                                this.activeTab = tab;
+                                if (tab == Tab.TALENTS) {
+                                    TalentNetwork.requestSnapshot();
+                                }
+                            })
                     .bounds(x, tabY, tabWidth, 20)
                     .build();
             this.addRenderableWidget(button);
             x += tabWidth + 4;
         }
         CharacterInfoNetwork.requestSnapshot();
+        TalentNetwork.requestSnapshot();
+    }
+
+    public void onTalentSnapshotUpdated() {
+        // 下一次帧渲染自动读取最新天赋快照
     }
 
     public void onSnapshotUpdated() {
@@ -251,6 +267,21 @@ public class CharacterInfoScreen extends Screen {
         }
         if (super.mouseClicked(mouseX, mouseY, button)) {
             return true;
+        }
+        if (button == 0 && activeTab == Tab.TALENTS) {
+            for (TalentHit hit : talentHits) {
+                if (inside(mouseX, mouseY, hit.x1(), hit.y1(), hit.x2(), hit.y2())) {
+                    switch (hit.action()) {
+                        case "allocate" -> TalentNetwork.allocate(hit.id());
+                        case "respec" -> TalentNetwork.respec();
+                        case "milestone" -> TalentNetwork.chooseMilestone(hit.level(), hit.id());
+                        default -> {
+                        }
+                    }
+                    return true;
+                }
+            }
+            return false;
         }
         if (button != 0 || activeTab != Tab.SKILLS) {
             return false;
@@ -388,10 +419,136 @@ public class CharacterInfoScreen extends Screen {
                 case MASTERY -> renderMastery(graphics, contentLeft, contentTop, contentRight, contentBottom);
                 case SKILLS -> renderSkills(graphics, contentLeft, contentTop, contentRight, contentBottom,
                         mouseX, mouseY);
+                case TALENTS -> renderTalents(graphics, contentLeft, contentTop, contentRight, contentBottom);
             }
         } else {
             renderModal(graphics, mouseX, mouseY);
         }
+    }
+
+    private void renderTalents(GuiGraphics graphics, int left, int top, int right, int bottom) {
+        talentHits.clear();
+        TalentNetwork.Snapshot snapshot = TalentClientState.snapshot();
+        if (snapshot == null) {
+            graphics.drawCenteredString(this.font, Component.translatable("screen.riftcharms.loading"),
+                    this.width / 2, top + 8, COLOR_MUTED);
+            return;
+        }
+        int y = top;
+        MutableComponent header = Component.literal("Lv." + snapshot.level() + "/" + snapshot.maxLevel() + "  ");
+        if (snapshot.expToNext() < 0) {
+            header.append(Component.translatable("screen.riftcharms.talent.max_level"));
+        } else {
+            header.append(snapshot.exp() + "/" + snapshot.expToNext());
+        }
+        header.append(Component.literal("  "));
+        header.append(Component.translatable("screen.riftcharms.talent.points", snapshot.talentPoints()));
+        graphics.drawString(this.font, header, left, y, COLOR_TITLE);
+        // 洗点按钮
+        int respecX = right - 62;
+        graphics.fill(respecX, y - 2, respecX + 60, y + 11, 0xFF3A2A2A);
+        graphics.fill(respecX, y - 2, respecX + 60, y - 1, COLOR_BORDER);
+        graphics.drawCenteredString(this.font, Component.translatable("screen.riftcharms.talent.respec"),
+                respecX + 30, y, COLOR_WARN);
+        talentHits.add(new TalentHit(respecX, y - 2, respecX + 60, y + 11, "respec", 0, ""));
+        y += this.font.lineHeight + 1;
+        int barWidth = right - left;
+        graphics.fill(left, y, left + barWidth, y + 4, COLOR_BAR_BG);
+        double fraction = snapshot.expToNext() <= 0 ? 1.0
+                : Math.max(0.0, Math.min(1.0, (double) snapshot.exp() / Math.max(1, snapshot.expToNext())));
+        int fill = (int) Math.round(barWidth * fraction);
+        if (fill > 0) {
+            graphics.fill(left, y, left + fill, y + 4, COLOR_REACHED);
+        }
+        y += 10;
+
+        for (TalentNetwork.TalentLine talent : snapshot.talents()) {
+            if (y + 20 > bottom) {
+                return;
+            }
+            Component name = Component.translatable(talent.nameKey());
+            MutableComponent line = Component.literal("").append(name)
+                    .append(Component.literal("  " + talent.rank() + "/" + talent.maxRank()
+                            + "  -" + talent.cost() + "pt"));
+            if (!talent.unlocked()) {
+                line.append(Component.literal("  Lv." + talent.requiredLevel()));
+            }
+            graphics.drawString(this.font, line, left, y, talent.unlocked() ? COLOR_TITLE : COLOR_MUTED);
+            talentHits.add(new TalentHit(left, y - 1, right - 70, y + this.font.lineHeight,
+                    "allocate", 0, talent.id()));
+            y += this.font.lineHeight;
+            List<Component> effects = decodeEffects(talent.effectJson());
+            if (!effects.isEmpty() && y + this.font.lineHeight <= bottom) {
+                graphDrawEffects(graphics, effects, left + 8, y, maxWidth(right - left - 8), COLOR_MUTED);
+                y += this.font.lineHeight;
+            }
+            y += 3;
+        }
+
+        y += 2;
+        graphics.drawString(this.font, Component.translatable("screen.riftcharms.talent.milestones"),
+                left, y, COLOR_WARN);
+        y += this.font.lineHeight + 2;
+        for (TalentNetwork.MilestoneLine milestone : snapshot.milestones()) {
+            if (y + this.font.lineHeight > bottom) {
+                return;
+            }
+            StringBuilder title = new StringBuilder("Lv." + milestone.level() + " ");
+            if (!milestone.reached()) {
+                title.append("(未达到)");
+            }
+            graphics.drawString(this.font, title.toString(), left, y, milestone.reached() ? COLOR_TITLE : COLOR_MUTED);
+            y += this.font.lineHeight;
+            if (!milestone.chosenId().isEmpty()) {
+                String chosenName = milestone.options().stream()
+                        .filter(option -> option.id().equals(milestone.chosenId()))
+                        .map(option -> Component.translatable(option.nameKey()).getString())
+                        .findFirst().orElse(milestone.chosenId());
+                if (y + this.font.lineHeight > bottom) {
+                    return;
+                }
+                graphics.drawString(this.font, Component.literal("  ✓ " + chosenName), left, y, COLOR_REACHED);
+                y += this.font.lineHeight + 2;
+            } else {
+                boolean canChoose = milestone.reached();
+                for (TalentNetwork.MilestoneOptionLine option : milestone.options()) {
+                    if (y + this.font.lineHeight > bottom) {
+                        return;
+                    }
+                    Component optionName = Component.translatable(option.nameKey());
+                    List<Component> effects = decodeEffects(option.effectJson());
+                    String suffix = effects.isEmpty() ? "" : "  " + effects.get(0).getString();
+                    graphics.drawString(this.font, optionName.getString() + suffix, left + 8, y,
+                            canChoose ? COLOR_TEXT : COLOR_MUTED);
+                    if (canChoose) {
+                        talentHits.add(new TalentHit(left + 4, y - 1, right, y + this.font.lineHeight,
+                                "milestone", milestone.level(), option.id()));
+                    }
+                    y += this.font.lineHeight;
+                }
+                y += 2;
+            }
+        }
+    }
+
+    private void graphDrawEffects(GuiGraphics graphics, List<Component> effects, int x, int y,
+                                  int width, int color) {
+        StringBuilder builder = new StringBuilder();
+        for (int i = 0; i < effects.size(); i++) {
+            if (i > 0) {
+                builder.append("; ");
+            }
+            builder.append(effects.get(i).getString());
+        }
+        String text = builder.toString();
+        if (text.length() > width / 6) {
+            text = text.substring(0, Math.max(0, width / 6)) + "...";
+        }
+        graphics.drawString(this.font, text, x, y, color);
+    }
+
+    private int maxWidth(int width) {
+        return Math.max(40, width);
     }
 
     private void renderMastery(GuiGraphics graphics, int left, int top, int right, int bottom) {

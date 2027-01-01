@@ -1,0 +1,7 @@
+{
+  "thresholds": {
+    "2": [{"type": "attribute", "attribute": "minecraft:generic.attack_speed", "amount": 0.05, "operation": "multiply_base"}],
+    "3": [{"type": "attribute", "attribute": "minecraft:generic.attack_damage", "amount": 0.05, "operation": "multiply_base"}],
+    "4": [{"type": "attribute", "attribute": "minecraft:generic.luck", "amount": 1.0, "operation": "addition"}]
+  }
+}

@@ -1,0 +1,1170 @@
+package com.xcc.riftcharms.dungeon;
+
+import com.xcc.riftcharms.RiftCharms;
+import com.xcc.riftcharms.affix.PlayerProgressData;
+import com.xcc.riftcharms.affix.TalentEffects;
+import com.xcc.riftcharms.curio.CharmItem;
+import com.xcc.riftcharms.curio.ModCharmItems;
+import com.xcc.riftcharms.tag.TagThresholds;
+import com.xcc.riftcharms.tag.TagTracker;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.LinkedHashMap;
+import java.util.LinkedHashSet;
+import java.util.List;
+import java.util.Map;
+import java.util.Optional;
+import java.util.Set;
+import java.util.UUID;
+import net.minecraft.core.BlockPos;
+import net.minecraft.core.particles.DustParticleOptions;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.core.registries.Registries;
+import net.minecraft.nbt.CompoundTag;
+import net.minecraft.network.chat.Component;
+import net.minecraft.resources.ResourceLocation;
+import net.minecraft.server.MinecraftServer;
+import net.minecraft.server.level.ServerBossEvent;
+import net.minecraft.server.level.ServerLevel;
+import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.sounds.SoundEvents;
+import net.minecraft.sounds.SoundSource;
+import net.minecraft.tags.TagKey;
+import net.minecraft.world.BossEvent;
+import net.minecraft.world.effect.MobEffectInstance;
+import net.minecraft.world.effect.MobEffects;
+import net.minecraft.world.entity.Entity;
+import net.minecraft.world.entity.EntityType;
+import net.minecraft.world.entity.EquipmentSlot;
+import net.minecraft.world.entity.LivingEntity;
+import net.minecraft.world.entity.Mob;
+import net.minecraft.world.entity.ai.attributes.Attributes;
+import net.minecraft.world.entity.player.Player;
+import net.minecraft.world.food.FoodData;
+import net.minecraft.world.item.Item;
+import net.minecraft.world.item.ItemStack;
+import net.minecraft.world.item.Items;
+import net.minecraft.world.level.GameType;
+import net.minecraft.world.level.Level;
+import net.minecraft.world.level.block.Block;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.Vec3;
+import net.minecraftforge.registries.ForgeRegistries;
+import org.joml.Vector3f;
+
+/**
+ * 单次副本会话：负责楼层推进、房间摆放、刷怪、Boss 招式、倒地/复活、掉落与结算。
+ */
+final class DungeonSession {
+
+    static final UUID NIL_UUID = new UUID(0L, 0L);
+    private static final String KEY_SESSION = "riftcharms_session";
+    private static final String KEY_FLOOR = "riftcharms_floor";
+    private static final String KEY_BOSS = "riftcharms_boss";
+    private static final DustParticleOptions RANGE_DUST = new DustParticleOptions(new Vector3f(1.0f, 0.15f, 0.15f), 1.1f);
+
+    final UUID sessionId = UUID.randomUUID();
+    final DungeonCatalog.DungeonDef definition;
+    final String difficultyName;
+    final DungeonCatalog.DifficultyDef difficulty;
+    final Set<UUID> members = new LinkedHashSet<>();
+    final Map<UUID, Integer> deaths = new HashMap<>();
+    final Map<UUID, Integer> portalHold = new HashMap<>();
+    private final Map<UUID, DownedState> downed = new LinkedHashMap<>();
+    private final Set<UUID> mobUuids = new LinkedHashSet<>();
+    private final Set<UUID> bossPlayers = new LinkedHashSet<>();
+    private final int originX;
+    private final int originZ;
+    private final int originY = 64;
+    private final int arenaIndex;
+    private int floorIndex;
+    private boolean branchRoom;
+    private boolean branchUsed;
+    private boolean floorCleared;
+    private boolean finished;
+    private int totalExp;
+    private Vec3 entryPoint;
+    private Vec3 exitPoint;
+    private Vec3 mainEntryPoint;
+    private Vec3 mainExitPoint;
+    private Vec3 branchEntryPoint;
+    private Vec3 branchPortalPoint;
+    private BlockPos exitMarker;
+    private BlockPos branchMarker;
+    private Vec3 branchAcceptPoint;
+    private Vec3 branchLeavePoint;
+    private BlockPos branchAcceptMarker;
+    private BlockPos branchLeaveMarker;
+    private UUID bossUuid;
+    private ServerBossEvent bossBar;
+    private int bossSkillIndex;
+    private long nextBossAttackTick;
+    private long telegraphEndTick;
+    private DungeonCatalog.BossSkill activeSkill;
+    private Vec3 telegraphCenter = Vec3.ZERO;
+    private Vec3 telegraphDir = new Vec3(0, 0, 1);
+    private final java.util.Random random = new java.util.Random();
+
+    private record DownedState(GameType originalGameMode, boolean wasInvulnerable, Vec3 position,
+                               float yaw, float pitch, long reviveTick, UUID lastSource, int reviveProgress) {
+        DownedState withProgress(int progress) {
+            return new DownedState(originalGameMode, wasInvulnerable, position, yaw, pitch, reviveTick,
+                    lastSource, progress);
+        }
+    }
+
+    DungeonSession(DungeonCatalog.DungeonDef definition, String difficultyName,
+                   DungeonCatalog.DifficultyDef difficulty, List<ServerPlayer> players, int arenaIndex) {
+        this.definition = definition;
+        this.difficultyName = difficultyName;
+        this.difficulty = difficulty;
+        this.arenaIndex = arenaIndex;
+        this.originX = arenaIndex * 1024;
+        this.originZ = 0;
+        for (ServerPlayer player : players) {
+            members.add(player.getUUID());
+            deaths.put(player.getUUID(), 0);
+        }
+    }
+
+    Set<UUID> members() {
+        return members;
+    }
+
+    int floorIndex() {
+        return floorIndex;
+    }
+
+    boolean isBranchRoom() {
+        return branchRoom;
+    }
+
+    boolean isFloorCleared() {
+        return floorCleared;
+    }
+
+    boolean isFinished() {
+        return finished;
+    }
+
+    int totalExp() {
+        return totalExp;
+    }
+
+    boolean isDowned(UUID playerId) {
+        return downed.containsKey(playerId);
+    }
+
+    int deathCount(UUID playerId) {
+        return deaths.getOrDefault(playerId, 0);
+    }
+
+    int partySize() {
+        return Math.max(1, members.size());
+    }
+
+    private double mobHealthScale() {
+        return difficulty.mobHealth() * (1.0 + 0.5 * (partySize() - 1));
+    }
+
+    private double mobDamageScale() {
+        return difficulty.mobDamage() * (1.0 + 0.25 * (partySize() - 1));
+    }
+
+    void start(MinecraftServer server) {
+        loadFloor(server, 0, false);
+    }
+
+    // --------------------------------------------------------------------- 楼层与房间
+
+    private DungeonCatalog.RoomTemplate pickRoom(List<ResourceLocation> pool) {
+        List<DungeonCatalog.RoomTemplate> candidates = new ArrayList<>();
+        if (pool != null) {
+            for (ResourceLocation id : pool) {
+                DungeonCatalog.RoomTemplate template = DungeonCatalog.room(id);
+                if (template != null) {
+                    candidates.add(template);
+                }
+            }
+        }
+        if (candidates.isEmpty()) {
+            DungeonCatalog.RoomTemplate fallback = DungeonCatalog.room(new ResourceLocation(RiftCharms.MODID, "arena_a"));
+            if (fallback != null) {
+                return fallback;
+            }
+            return new DungeonCatalog.RoomTemplate(new ResourceLocation(RiftCharms.MODID, "arena_a"),
+                    21, 21, 8, mc("stone_bricks"), mc("deepslate_bricks"), mc("polished_blackstone_bricks"),
+                    mc("shroomlight"), List.of(new Vec3(10.5, 1, 10.5)), new Vec3(10.5, 1, 19.5),
+                    new Vec3(10.5, 1, 1.5), new Vec3(18.5, 1, 18.5));
+        }
+        return candidates.get(random.nextInt(candidates.size()));
+    }
+
+    private static ResourceLocation mc(String path) {
+        return new ResourceLocation("minecraft", path);
+    }
+
+    void loadFloor(MinecraftServer server, int index, boolean branch) {
+        ServerLevel level = server.getLevel(DungeonManager.RIFT_DIMENSION);
+        if (level == null) {
+            return;
+        }
+        removeBossBar(server);
+        reviveAllDowned(server);
+        floorIndex = index;
+        branchRoom = branch;
+        floorCleared = false;
+        mobUuids.clear();
+        bossUuid = null;
+        activeSkill = null;
+        telegraphEndTick = 0;
+        portalHold.clear();
+
+        if (branch) {
+            DungeonCatalog.FloorDef floor = definition.floors().get(index);
+            DungeonCatalog.RoomTemplate template = pickRoom(floor.branchRooms());
+            int bx = originX + 200;
+            buildRoom(level, template, bx, originZ);
+            branchEntryPoint = point(bx, originZ, template.entry());
+            Vec3 branchExitPoint = point(bx, originZ, template.exit());
+            branchAcceptPoint = branchExitPoint;
+            branchLeavePoint = new Vec3(bx + template.width() / 2.0, originY + 1.0, originZ + template.depth() / 2.0);
+            branchAcceptMarker = marker(bx, originZ, template.exit(), template, level);
+            branchLeaveMarker = marker(bx, originZ, template, template.width() / 2, template.depth() / 2, level);
+            teleportMembers(server, branchEntryPoint, 0.0f);
+            broadcast(Component.translatable("message.riftcharms.dungeon.branch_entered"));
+            floorCleared = true;
+            return;
+        }
+
+        DungeonCatalog.FloorDef floor = definition.floors().get(index);
+        DungeonCatalog.RoomTemplate template = pickRoom(floor.rooms());
+        buildRoom(level, template, originX, originZ);
+        entryPoint = point(originX, originZ, template.entry());
+        exitPoint = point(originX, originZ, template.exit());
+        mainEntryPoint = entryPoint;
+        mainExitPoint = exitPoint;
+        if (!floor.branch() || template.branchPortal() == null) {
+            branchPortalPoint = null;
+        } else {
+            branchPortalPoint = point(originX, originZ, template.branchPortal());
+        }
+        exitMarker = null;
+        branchMarker = null;
+        branchAcceptMarker = null;
+        branchLeaveMarker = null;
+        teleportMembers(server, entryPoint, 180.0f);
+        broadcast(Component.translatable("message.riftcharms.dungeon.floor_enter", index + 1,
+                definition.floors().size()));
+
+        if ("boss".equalsIgnoreCase(floor.type())) {
+            spawnBoss(server, level, template);
+        } else {
+            spawnFloorMobs(level, floor, template);
+            if (mobUuids.isEmpty()) {
+                onFloorCleared(server);
+            }
+        }
+    }
+
+    private Vec3 point(int x0, int z0, Vec3 local) {
+        if (local == null) {
+            return new Vec3(x0 + 10.5, originY + 1.0, z0 + 10.5);
+        }
+        return new Vec3(x0 + local.x, originY + local.y, z0 + local.z);
+    }
+
+    private BlockPos blockPos(int x0, int z0, Vec3 local) {
+        return new BlockPos(x0 + (int) Math.floor(local.x), originY, z0 + (int) Math.floor(local.z));
+    }
+
+    private BlockPos marker(int x0, int z0, Vec3 local, DungeonCatalog.RoomTemplate template, ServerLevel level) {
+        BlockPos pos = blockPos(x0, z0, local);
+        level.setBlockAndUpdate(pos, Blocks.LODESTONE.defaultBlockState());
+        return pos;
+    }
+
+    private BlockPos marker(int x0, int z0, DungeonCatalog.RoomTemplate template, int localX, int localZ,
+                            ServerLevel level) {
+        BlockPos pos = new BlockPos(x0 + localX, originY, z0 + localZ);
+        level.setBlockAndUpdate(pos, Blocks.LODESTONE.defaultBlockState());
+        return pos;
+    }
+
+    private void buildRoom(ServerLevel level, DungeonCatalog.RoomTemplate template, int x0, int z0) {
+        int width = template.width();
+        int depth = template.depth();
+        int height = template.height();
+        BlockState floorState = state(template.floorBlock(), Blocks.STONE_BRICKS.defaultBlockState());
+        BlockState wallState = state(template.wallBlock(), Blocks.DEEPSLATE_BRICKS.defaultBlockState());
+        BlockState accentState = state(template.accentBlock(), Blocks.POLISHED_BLACKSTONE_BRICKS.defaultBlockState());
+        BlockState lightState = state(template.lightBlock(), Blocks.SHROOMLIGHT.defaultBlockState());
+        for (int x = -1; x <= width; x++) {
+            for (int z = -1; z <= depth; z++) {
+                for (int y = 0; y <= height; y++) {
+                    BlockPos pos = new BlockPos(x0 + x, originY + y, z0 + z);
+                    BlockState target = Blocks.AIR.defaultBlockState();
+                    boolean inside = x >= 0 && x < width && z >= 0 && z < depth;
+                    boolean border = (x == 0 || x == width - 1 || z == 0 || z == depth - 1) && inside;
+                    if (y == 0 && inside) {
+                        target = floorState;
+                    } else if (border && y >= 1 && y <= 4) {
+                        target = (x == 0 && z == 0 || x == width - 1 && z == 0 || x == 0 && z == depth - 1
+                                || x == width - 1 && z == depth - 1 || (x == width / 2 && z == 0))
+                                ? accentState : wallState;
+                    } else if (y == height && inside && (x == 0 || x == width - 1 || z == 0 || z == depth - 1)) {
+                        target = lightState;
+                    }
+                    level.setBlockAndUpdate(pos, target);
+                }
+            }
+        }
+        // 四角与中央立柱增强风格辨识度
+        for (int[] corner : new int[][]{{2, 2}, {width - 3, 2}, {2, depth - 3}, {width - 3, depth - 3}}) {
+            for (int y = 1; y <= 3; y++) {
+                level.setBlockAndUpdate(new BlockPos(x0 + corner[0], originY + y, z0 + corner[1]), accentState);
+            }
+            level.setBlockAndUpdate(new BlockPos(x0 + corner[0], originY + 4, z0 + corner[1]), lightState);
+        }
+    }
+
+    private static BlockState state(ResourceLocation blockId, BlockState fallback) {
+        Block block = BuiltInRegistries.BLOCK.get(blockId);
+        return block == null ? fallback : block.defaultBlockState();
+    }
+
+    // --------------------------------------------------------------------- 刷怪与清房
+
+    private void spawnFloorMobs(ServerLevel level, DungeonCatalog.FloorDef floor,
+                                DungeonCatalog.RoomTemplate template) {
+        List<Vec3> points = template.spawnPoints();
+        if (points.isEmpty()) {
+            points = List.of(new Vec3(template.width() / 2.0 + 0.5, 1, template.depth() / 2.0 + 0.5));
+        }
+        int pointIndex = 0;
+        int extra = partySize() - 1;
+        for (DungeonCatalog.SpawnEntry spawn : floor.mobs()) {
+            EntityType<?> type = ForgeRegistries.ENTITY_TYPES.getValue(spawn.entity());
+            if (type == null) {
+                continue;
+            }
+            int count = Math.max(1, spawn.count()) + extra;
+            for (int i = 0; i < count; i++) {
+                Entity entity = type.create(level);
+                if (!(entity instanceof Mob mob)) {
+                    continue;
+                }
+                Vec3 local = points.get(pointIndex % points.size());
+                pointIndex++;
+                double sx = originX + local.x + (random.nextDouble() - 0.5);
+                double sz = originZ + local.z + (random.nextDouble() - 0.5);
+                mob.moveTo(sx, originY + 1.0, sz, random.nextFloat() * 360.0f, 0.0f);
+                scaleMob(mob, 1.0);
+                equipMob(mob, floorIndex);
+                mob.setPersistenceRequired();
+                CompoundTag data = mob.getPersistentData();
+                data.putUUID(KEY_SESSION, sessionId);
+                data.putInt(KEY_FLOOR, floorIndex);
+                level.addFreshEntity(mob);
+                mobUuids.add(mob.getUUID());
+            }
+        }
+    }
+
+    private void scaleMob(Mob mob, double extraHealth) {
+        var maxHealth = mob.getAttribute(Attributes.MAX_HEALTH);
+        if (maxHealth != null) {
+            double scaled = Math.max(1.0, maxHealth.getBaseValue() * mobHealthScale() * extraHealth);
+            maxHealth.setBaseValue(scaled);
+            mob.setHealth((float) scaled);
+        }
+        var attack = mob.getAttribute(Attributes.ATTACK_DAMAGE);
+        if (attack != null) {
+            attack.setBaseValue(Math.max(1.0, attack.getBaseValue() * mobDamageScale()));
+        }
+    }
+
+    private void equipMob(Mob mob, int floor) {
+        ItemStack weapon = new ItemStack(floor <= 1 ? Items.STONE_SWORD : floor <= 3 ? Items.IRON_SWORD : Items.DIAMOND_SWORD);
+        ItemStack chest = new ItemStack(floor <= 1 ? Items.LEATHER_CHESTPLATE : floor <= 3 ? Items.IRON_CHESTPLATE : Items.DIAMOND_CHESTPLATE);
+        mob.setItemSlot(EquipmentSlot.MAINHAND, weapon);
+        mob.setItemSlot(EquipmentSlot.CHEST, chest);
+        for (EquipmentSlot slot : EquipmentSlot.values()) {
+            mob.setDropChance(slot, 0.0f);
+        }
+    }
+
+    void onMobDeath(MinecraftServer server, UUID entityId, boolean boss) {
+        if (finished) {
+            return;
+        }
+        if (boss) {
+            onBossDefeated(server);
+            return;
+        }
+        mobUuids.remove(entityId);
+        if (!floorCleared && mobUuids.isEmpty()) {
+            onFloorCleared(server);
+        }
+    }
+
+    private void onFloorCleared(MinecraftServer server) {
+        if (floorCleared) {
+            return;
+        }
+        floorCleared = true;
+        dungeonClearReward(server);
+        reviveAllDowned(server);
+        ServerLevel level = server.getLevel(DungeonManager.RIFT_DIMENSION);
+        DungeonCatalog.FloorDef floor = definition.floors().get(floorIndex);
+        if (level != null) {
+            exitMarker = marker(originX, originZ, exitPoint, null, level);
+            if (floor.branch() && branchPortalPoint != null) {
+                branchMarker = marker(originX, originZ, branchPortalPoint, null, level);
+            }
+        }
+        broadcast(Component.translatable("message.riftcharms.dungeon.floor_cleared",
+                floor.expReward() > 0 ? (int) Math.round(floor.expReward() * difficulty.expMultiplier()) : 0));
+    }
+
+    private void dungeonClearReward(MinecraftServer server) {
+        DungeonCatalog.FloorDef floor = definition.floors().get(floorIndex);
+        if (floor.expReward() > 0) {
+            totalExp += (int) Math.round(floor.expReward() * difficulty.expMultiplier());
+        }
+    }
+
+    // --------------------------------------------------------------------- 传送门交互
+
+    void onPortalBlockUse(MinecraftServer server, ServerPlayer player, BlockPos pos) {
+        if (finished || !members.contains(player.getUUID())) {
+            return;
+        }
+        if (branchRoom) {
+            if (pos.equals(branchAcceptMarker)) {
+                acceptBranchEvent(server, player);
+            } else if (pos.equals(branchLeaveMarker)) {
+                leaveBranch(server);
+            }
+            return;
+        }
+        if (!floorCleared) {
+            return;
+        }
+        if (pos.equals(exitMarker)) {
+            advanceFloor(server);
+        } else if (pos.equals(branchMarker)) {
+            enterBranch(server);
+        }
+    }
+
+    private void advanceFloor(MinecraftServer server) {
+        if (branchRoom || !floorCleared) {
+            return;
+        }
+        if (floorIndex + 1 >= definition.floors().size()) {
+            finish(server, true, false);
+            return;
+        }
+        loadFloor(server, floorIndex + 1, false);
+    }
+
+    private void enterBranch(MinecraftServer server) {
+        if (branchRoom || branchUsed || !definition.floors().get(floorIndex).branch()) {
+            return;
+        }
+        DungeonCatalog.FloorDef floor = definition.floors().get(floorIndex);
+        if (floor.branchRooms().isEmpty()) {
+            return;
+        }
+        branchUsed = true;
+        ServerLevel level = server.getLevel(DungeonManager.RIFT_DIMENSION);
+        if (level != null && branchMarker != null) {
+            DungeonCatalog.RoomTemplate mainTemplate = DungeonCatalog.room(definition.floors().get(floorIndex).rooms().get(0));
+            BlockState restore = mainTemplate == null ? Blocks.STONE_BRICKS.defaultBlockState()
+                    : state(mainTemplate.floorBlock(), Blocks.STONE_BRICKS.defaultBlockState());
+            level.setBlockAndUpdate(branchMarker, restore);
+        }
+        branchMarker = null;
+        loadFloor(server, floorIndex, true);
+    }
+
+    private void acceptBranchEvent(MinecraftServer server, ServerPlayer player) {
+        // 负面与正面抉择：获得 1 个裂隙残晶，同时获得力量 I 与虚弱 I（本局，离开时清除）
+        for (ServerPlayer member : onlineMembers(server)) {
+            member.addEffect(new MobEffectInstance(MobEffects.DAMAGE_BOOST, 24000, 0));
+            member.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 24000, 0));
+            ItemStack shard = new ItemStack(ModDungeonItems.RIFT_SHARD.get(), 1);
+            giveOrDrop(member, shard);
+            member.displayClientMessage(Component.translatable("message.riftcharms.dungeon.branch_accepted"), false);
+        }
+        returnFromBranch(server);
+    }
+
+    private void leaveBranch(MinecraftServer server) {
+        broadcast(Component.translatable("message.riftcharms.dungeon.branch_skipped"));
+        returnFromBranch(server);
+    }
+
+    private void returnFromBranch(MinecraftServer server) {
+        ServerLevel level = server.getLevel(DungeonManager.RIFT_DIMENSION);
+        if (level != null) {
+            if (branchAcceptMarker != null) {
+                level.setBlockAndUpdate(branchAcceptMarker, Blocks.AIR.defaultBlockState());
+            }
+            if (branchLeaveMarker != null) {
+                level.setBlockAndUpdate(branchLeaveMarker, Blocks.AIR.defaultBlockState());
+            }
+        }
+        branchAcceptMarker = null;
+        branchLeaveMarker = null;
+        branchRoom = false;
+        floorCleared = true;
+        portalHold.clear();
+        if (mainEntryPoint != null) {
+            teleportMembers(server, mainEntryPoint, 0.0f);
+        }
+    }
+
+    // --------------------------------------------------------------------- Boss
+
+    private void spawnBoss(MinecraftServer server, ServerLevel level, DungeonCatalog.RoomTemplate template) {
+        DungeonCatalog.BossDef boss = DungeonCatalog.boss(definition.boss());
+        if (boss == null) {
+            broadcast(Component.translatable("message.riftcharms.dungeon.boss_missing"));
+            onBossDefeated(server);
+            return;
+        }
+        EntityType<?> type = ForgeRegistries.ENTITY_TYPES.getValue(boss.entity());
+        if (type == null) {
+            type = EntityType.RAVAGER;
+        }
+        Entity entity = type.create(level);
+        if (!(entity instanceof Mob mob)) {
+            broadcast(Component.translatable("message.riftcharms.dungeon.boss_missing"));
+            onBossDefeated(server);
+            return;
+        }
+        double cx = originX + template.width() / 2.0;
+        double cz = originZ + template.depth() / 2.0;
+        mob.moveTo(cx, originY + 1.0, cz, 0.0f, 0.0f);
+        var maxHealth = mob.getAttribute(Attributes.MAX_HEALTH);
+        double health = boss.maxHealth() * difficulty.mobHealth() * (1.0 + 0.6 * (partySize() - 1));
+        if (maxHealth != null) {
+            maxHealth.setBaseValue(health);
+        }
+        mob.setHealth((float) health);
+        var attack = mob.getAttribute(Attributes.ATTACK_DAMAGE);
+        if (attack != null) {
+            attack.setBaseValue(boss.attackDamage() * difficulty.mobDamage() * (1.0 + 0.25 * (partySize() - 1)));
+        }
+        var armor = mob.getAttribute(Attributes.ARMOR);
+        if (armor != null) {
+            armor.setBaseValue(boss.armor());
+        }
+        var speed = mob.getAttribute(Attributes.MOVEMENT_SPEED);
+        if (speed != null) {
+            speed.setBaseValue(boss.speed());
+        }
+        mob.setItemSlot(EquipmentSlot.MAINHAND, new ItemStack(Items.NETHERITE_AXE));
+        mob.setDropChance(EquipmentSlot.MAINHAND, 0.0f);
+        mob.setPersistenceRequired();
+        mob.setCustomName(Component.translatable(boss.nameKey()));
+        mob.setCustomNameVisible(true);
+        CompoundTag data = mob.getPersistentData();
+        data.putUUID(KEY_SESSION, sessionId);
+        data.putBoolean(KEY_BOSS, true);
+        data.putInt(KEY_FLOOR, floorIndex);
+        level.addFreshEntity(mob);
+        bossUuid = mob.getUUID();
+        if (bossBar == null) {
+            bossBar = new ServerBossEvent(Component.translatable(boss.nameKey()), BossEvent.BossBarColor.RED,
+                    BossEvent.BossBarOverlay.PROGRESS);
+        }
+        bossSkillIndex = 0;
+        nextBossAttackTick = level.getGameTime() + 60;
+        telegraphEndTick = 0;
+        for (ServerPlayer member : onlineMembers(server)) {
+            bossBar.addPlayer(member);
+            bossPlayers.add(member.getUUID());
+        }
+        broadcast(Component.translatable("message.riftcharms.dungeon.boss_spawned"));
+    }
+
+    private void onBossDefeated(MinecraftServer server) {
+        if (finished) {
+            return;
+        }
+        removeBossBar(server);
+        DungeonCatalog.FloorDef floor = definition.floors().get(floorIndex);
+        if (floor.expReward() > 0) {
+            totalExp += (int) Math.round(floor.expReward() * difficulty.expMultiplier());
+        }
+        totalExp += (int) Math.round(definition.completionExp() * difficulty.expMultiplier());
+        floorCleared = true;
+        // 每人独立结算战利品：先加入背包/掉落，再弹窗展示
+        for (ServerPlayer member : onlineMembers(server)) {
+            List<ItemStack> loot = rollBossLoot(member);
+            for (ItemStack stack : loot) {
+                giveOrDrop(member, stack);
+            }
+            if (!loot.isEmpty()) {
+                DungeonNetwork.sendLootResult(member, loot);
+            }
+        }
+        broadcast(Component.translatable("message.riftcharms.dungeon.boss_defeated"));
+        finish(server, true, false);
+    }
+
+    private void removeBossBar(MinecraftServer server) {
+        if (bossBar != null) {
+            for (UUID id : bossPlayers) {
+                ServerPlayer player = server.getPlayerList().getPlayer(id);
+                if (player != null) {
+                    bossBar.removePlayer(player);
+                }
+            }
+            bossBar.removeAllPlayers();
+            bossPlayers.clear();
+            bossBar = null;
+        }
+    }
+
+    private List<ItemStack> rollBossLoot(ServerPlayer player) {
+        List<ItemStack> loot = new ArrayList<>();
+        double luck = 0.0;
+        var luckAttribute = player.getAttribute(Attributes.LUCK);
+        if (luckAttribute != null) {
+            luck = luckAttribute.getValue();
+        }
+        for (DungeonCatalog.LootEntry entry : definition.bossLoot()) {
+            Item item = BuiltInRegistries.ITEM.get(entry.item());
+            if (item == null || item == Items.AIR) {
+                continue;
+            }
+            int min = Math.max(1, entry.min());
+            int max = Math.max(min, entry.max());
+            if (entry.guaranteed()) {
+                int count = min + (max > min ? random.nextInt(max - min + 1) : 0);
+                loot.add(new ItemStack(item, Math.max(1, (int) Math.round(count * difficulty.lootMultiplier()))));
+                continue;
+            }
+            double chance = entry.chance() * difficulty.lootMultiplier();
+            chance *= 1.0 + 0.1 * luck;
+            if (hasMissingResonance(player, item)) {
+                chance *= 1.5;
+            }
+            chance = Math.max(0.0, Math.min(1.0, chance));
+            if (random.nextDouble() < chance) {
+                int count = min + (max > min ? random.nextInt(max - min + 1) : 0);
+                loot.add(new ItemStack(item, count));
+            }
+        }
+        return loot;
+    }
+
+    /** 幸运补缺：饰品任一 riftcharms:tag_* 标签当前共鸣计数低于该标签下一档阈值。 */
+    private boolean hasMissingResonance(ServerPlayer player, Item item) {
+        if (!(item instanceof CharmItem)) {
+            return false;
+        }
+        Map<TagKey<Item>, Integer> counts = TagTracker.getCounts(player);
+        for (TagKey<Item> tag : item.getDefaultInstance().getTags().toList()) {
+            ResourceLocation tagId = tag.location();
+            if (!RiftCharms.MODID.equals(tagId.getNamespace()) || !tagId.getPath().startsWith("tag_")) {
+                continue;
+            }
+            var table = TagThresholds.tables().get(tagId);
+            if (table == null) {
+                continue;
+            }
+            int count = counts.getOrDefault(tag, 0);
+            int next = Integer.MAX_VALUE;
+            for (int threshold : table.thresholds().keySet()) {
+                if (threshold > count) {
+                    next = Math.min(next, threshold);
+                }
+            }
+            if (next != Integer.MAX_VALUE) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    // --------------------------------------------------------------------- 每 tick 驱动
+
+    void tick(MinecraftServer server) {
+        if (finished) {
+            return;
+        }
+        ServerLevel level = server.getLevel(DungeonManager.RIFT_DIMENSION);
+        if (level == null) {
+            return;
+        }
+        long now = level.getGameTime();
+        tickDowned(server, now);
+        tickPortals(server);
+        if ("boss".equalsIgnoreCase(definition.floors().get(floorIndex).type()) && !floorCleared) {
+            tickBoss(server, level, now);
+        }
+    }
+
+    private void tickPortals(MinecraftServer server) {
+        if (!floorCleared) {
+            return;
+        }
+        for (ServerPlayer player : onlineMembers(server)) {
+            if (downed.containsKey(player.getUUID())) {
+                continue;
+            }
+            Vec3 pos = player.position();
+            boolean nearExit = !branchRoom && exitMarker != null && nearMarker(pos, exitMarker);
+            boolean nearBranch = !branchRoom && branchMarker != null && nearMarker(pos, branchMarker);
+            boolean nearAccept = branchRoom && branchAcceptMarker != null && nearMarker(pos, branchAcceptMarker);
+            boolean nearLeave = branchRoom && branchLeaveMarker != null && nearMarker(pos, branchLeaveMarker);
+            if (!(nearExit || nearBranch || nearAccept || nearLeave)) {
+                portalHold.remove(player.getUUID());
+                continue;
+            }
+            int hold = portalHold.getOrDefault(player.getUUID(), 0) + 1;
+            portalHold.put(player.getUUID(), hold);
+            if (hold >= 12) {
+                portalHold.remove(player.getUUID());
+                if (nearAccept) {
+                    acceptBranchEvent(server, player);
+                } else if (nearLeave) {
+                    leaveBranch(server);
+                } else if (nearBranch) {
+                    enterBranch(server);
+                } else if (nearExit && !branchRoom) {
+                    advanceFloor(server);
+                }
+            }
+        }
+    }
+
+    private boolean nearMarker(Vec3 pos, BlockPos marker) {
+        return Math.abs(pos.x - (marker.getX() + 0.5)) < 0.8
+                && Math.abs(pos.z - (marker.getZ() + 0.5)) < 0.8
+                && Math.abs(pos.y - (marker.getY() + 1.0)) < 1.5;
+    }
+
+    private void tickBoss(MinecraftServer server, ServerLevel level, long now) {
+        if (bossUuid == null) {
+            return;
+        }
+        Entity entity = level.getEntity(bossUuid);
+        if (!(entity instanceof Mob boss) || !boss.isAlive()) {
+            return;
+        }
+        if (bossBar != null) {
+            bossBar.setProgress(Math.max(0.0f, Math.min(1.0f, boss.getHealth() / boss.getMaxHealth())));
+        }
+        DungeonCatalog.BossDef def = DungeonCatalog.boss(definition.boss());
+        if (def == null || def.skills().isEmpty()) {
+            return;
+        }
+        if (telegraphEndTick > 0) {
+            spawnTelegraphParticles(level, boss);
+            if (now >= telegraphEndTick) {
+                resolveBossSkill(server, level, boss);
+                telegraphEndTick = 0;
+                activeSkill = null;
+            }
+            return;
+        }
+        if (now < nextBossAttackTick) {
+            return;
+        }
+        activeSkill = def.skills().get(bossSkillIndex % def.skills().size());
+        bossSkillIndex++;
+        List<ServerPlayer> targets = aliveMembers(server);
+        if (targets.isEmpty()) {
+            return;
+        }
+        ServerPlayer target = targets.get(random.nextInt(targets.size()));
+        telegraphCenter = new Vec3(target.getX(), target.getY(), target.getZ());
+        Vec3 toTarget = new Vec3(target.getX() - boss.getX(), 0, target.getZ() - boss.getZ());
+        telegraphDir = toTarget.lengthSqr() < 1.0e-4 ? new Vec3(0, 0, 1) : toTarget.normalize();
+        telegraphEndTick = now + Math.max(5, activeSkill.telegraphTicks());
+        nextBossAttackTick = now + Math.max(activeSkill.telegraphTicks() + 10, activeSkill.cooldownTicks());
+        level.playSound(null, target.getX(), target.getY(), target.getZ(), SoundEvents.BLAZE_SHOOT,
+                SoundSource.HOSTILE, 1.0f, 0.8f);
+        for (ServerPlayer member : onlineMembers(server)) {
+            member.displayClientMessage(Component.translatable("message.riftcharms.dungeon.boss_telegraph",
+                    activeSkill.type()), true);
+        }
+    }
+
+    private void spawnTelegraphParticles(ServerLevel level, Mob boss) {
+        if (activeSkill == null) {
+            return;
+        }
+        double cx = telegraphCenter.x;
+        double cy = originY + 1.05;
+        double cz = telegraphCenter.z;
+        switch (activeSkill.type().toLowerCase()) {
+            case "circle" -> {
+                int points = 36;
+                for (int i = 0; i < points; i++) {
+                    double angle = Math.PI * 2 * i / points;
+                    level.sendParticles(RANGE_DUST, cx + Math.cos(angle) * activeSkill.radius(), cy,
+                            cz + Math.sin(angle) * activeSkill.radius(), 1, 0, 0, 0, 0);
+                }
+                level.sendParticles(RANGE_DUST, cx, cy, cz, 1, 0, 0, 0, 0);
+            }
+            case "cone" -> {
+                double half = Math.toRadians(activeSkill.angleDegrees() / 2.0);
+                double baseAngle = Math.atan2(telegraphDir.z, telegraphDir.x);
+                for (double t = 0.2; t <= 1.0; t += 0.2) {
+                    double radius = activeSkill.radius() * t;
+                    for (int side = -1; side <= 1; side += 2) {
+                        double angle = baseAngle + half * side;
+                        level.sendParticles(RANGE_DUST, cx + Math.cos(angle) * radius, cy,
+                                cz + Math.sin(angle) * radius, 1, 0, 0, 0, 0);
+                    }
+                }
+                for (int i = 1; i <= 8; i++) {
+                    double angle = baseAngle - half + (half * 2) * i / 8.0;
+                    level.sendParticles(RANGE_DUST, cx + Math.cos(angle) * activeSkill.radius(), cy,
+                            cz + Math.sin(angle) * activeSkill.radius(), 1, 0, 0, 0, 0);
+                }
+            }
+            case "line" -> {
+                Vec3 perpendicular = new Vec3(-telegraphDir.z, 0, telegraphDir.x);
+                double width = activeSkill.radius();
+                double length = activeSkill.length();
+                for (double t = 0; t <= length; t += 0.8) {
+                    Vec3 node = telegraphCenter.add(telegraphDir.scale(t));
+                    for (int side = -1; side <= 1; side += 2) {
+                        level.sendParticles(RANGE_DUST, node.x + perpendicular.x * width * side, cy,
+                                node.z + perpendicular.z * width * side, 1, 0, 0, 0, 0);
+                    }
+                }
+            }
+            default -> {
+            }
+        }
+    }
+
+    private void resolveBossSkill(MinecraftServer server, ServerLevel level, Mob boss) {
+        if (activeSkill == null) {
+            return;
+        }
+        double damage = activeSkill.damage() * difficulty.mobDamage() * (1.0 + 0.25 * (partySize() - 1));
+        for (ServerPlayer player : aliveMembers(server)) {
+            Vec3 p = new Vec3(player.getX(), originY + 1, player.getZ());
+            if (!inSkillArea(activeSkill, p)) {
+                continue;
+            }
+            // 统一规则门控：若玩家规则禁用类效果存在仍照常结算，但伤害统一走原版伤害来源
+            player.hurt(player.damageSources().magic(), (float) damage);
+        }
+        level.playSound(null, telegraphCenter.x, originY, telegraphCenter.z, SoundEvents.GENERIC_EXPLODE,
+                SoundSource.HOSTILE, 1.0f, 1.0f);
+    }
+
+    private boolean inSkillArea(DungeonCatalog.BossSkill skill, Vec3 p) {
+        Vec3 flat = new Vec3(p.x - telegraphCenter.x, 0, p.z - telegraphCenter.z);
+        switch (skill.type().toLowerCase()) {
+            case "circle":
+                return flat.length() <= skill.radius();
+            case "cone": {
+                double len = flat.length();
+                if (len > skill.radius() || len < 1.0e-4) {
+                    return len < 1.0e-4;
+                }
+                double dot = flat.normalize().dot(telegraphDir);
+                return dot >= Math.cos(Math.toRadians(skill.angleDegrees() / 2.0));
+            }
+            case "line": {
+                double forward = flat.dot(telegraphDir);
+                if (forward < 0 || forward > skill.length()) {
+                    return false;
+                }
+                Vec3 perpendicular = new Vec3(-telegraphDir.z, 0, telegraphDir.x);
+                return Math.abs(flat.dot(perpendicular)) <= skill.radius();
+            }
+            default:
+                return false;
+        }
+    }
+
+    // --------------------------------------------------------------------- 倒地与复活
+
+    void onPlayerDeath(MinecraftServer server, ServerPlayer player) {
+        if (finished || !members.contains(player.getUUID())) {
+            return;
+        }
+        if (downed.containsKey(player.getUUID())) {
+            return;
+        }
+        deaths.merge(player.getUUID(), 1, Integer::sum);
+        ServerLevel level = server.getLevel(DungeonManager.RIFT_DIMENSION);
+        long now = level == null ? 0 : level.getGameTime();
+        downed.put(player.getUUID(), new DownedState(player.gameMode.getGameModeForPlayer(),
+                player.isInvulnerable(), player.position(), player.getYRot(), player.getXRot(), now + 160, null, 0));
+        player.setInvulnerable(true);
+        player.setHealth(1.0f);
+        player.setGameMode(GameType.SPECTATOR);
+        if (aliveMembers(server).isEmpty()) {
+            broadcast(Component.translatable("message.riftcharms.dungeon.member_downed", player.getDisplayName()));
+            finish(server, false, true);
+            return;
+        }
+        player.displayClientMessage(Component.translatable("message.riftcharms.dungeon.downed", 8), false);
+        broadcast(Component.translatable("message.riftcharms.dungeon.member_downed", player.getDisplayName()));
+    }
+
+    private void tickDowned(MinecraftServer server, long now) {
+        if (downed.isEmpty()) {
+            return;
+        }
+        boolean changed = false;
+        for (UUID id : new ArrayList<>(downed.keySet())) {
+            DownedState state = downed.get(id);
+            ServerPlayer player = server.getPlayerList().getPlayer(id);
+            if (player == null) {
+                downed.remove(id);
+                members.remove(id);
+                changed = true;
+                continue;
+            }
+            boolean roomClear = floorCleared;
+            if (roomClear || now >= state.reviveTick()) {
+                revivePlayer(server, player);
+                changed = true;
+                continue;
+            }
+            // 队友靠近 2 秒（40 tick）提前复活
+            boolean teammateNear = false;
+            for (ServerPlayer other : aliveMembers(server)) {
+                if (other != player && other.distanceToSqr(state.position()) <= 9.0) {
+                    teammateNear = true;
+                    break;
+                }
+            }
+            if (teammateNear) {
+                int progress = state.reviveProgress() + 1;
+                if (progress >= 40) {
+                    revivePlayer(server, player);
+                    changed = true;
+                } else {
+                    downed.put(id, state.withProgress(progress));
+                }
+            } else if (state.reviveProgress() != 0) {
+                downed.put(id, state.withProgress(0));
+            }
+        }
+        if (changed && !finished && aliveMembers(server).isEmpty() && !downed.isEmpty()) {
+            finish(server, false, true);
+        }
+    }
+
+    private void revivePlayer(MinecraftServer server, ServerPlayer player) {
+        DownedState state = downed.remove(player.getUUID());
+        if (state == null) {
+            return;
+        }
+        player.setInvulnerable(state.wasInvulnerable());
+        player.setGameMode(state.originalGameMode() == null ? GameType.SURVIVAL : state.originalGameMode());
+        ServerLevel level = server.getLevel(DungeonManager.RIFT_DIMENSION);
+        if (level != null) {
+            Vec3 pos = state.position();
+            player.teleportTo(level, pos.x, pos.y, pos.z, state.yaw(), state.pitch());
+        }
+        player.setHealth(Math.max(4.0f, player.getMaxHealth() * 0.3f));
+        player.clearFire();
+        player.displayClientMessage(Component.translatable("message.riftcharms.dungeon.revived"), false);
+    }
+
+    private void reviveAllDowned(MinecraftServer server) {
+        for (UUID id : new ArrayList<>(downed.keySet())) {
+            ServerPlayer player = server.getPlayerList().getPlayer(id);
+            if (player != null) {
+                revivePlayer(server, player);
+            }
+        }
+    }
+
+    // --------------------------------------------------------------------- 结算与退出
+
+    void abandon(MinecraftServer server) {
+        // 主动放弃按死亡处理
+        for (UUID id : members) {
+            deaths.merge(id, 1, Integer::sum);
+        }
+        finish(server, false, true);
+    }
+
+    void onLogout(MinecraftServer server, ServerPlayer player) {
+        DownedState state = downed.remove(player.getUUID());
+        if (state != null) {
+            player.setInvulnerable(state.wasInvulnerable());
+            player.setGameMode(state.originalGameMode() == null ? GameType.SURVIVAL : state.originalGameMode());
+        }
+        members.remove(player.getUUID());
+        portalHold.remove(player.getUUID());
+        if (members.isEmpty()) {
+            removeBossBar(server);
+            finished = true;
+            DungeonManager.unregister(this);
+        } else if (aliveMembers(server).isEmpty() && !downed.isEmpty()) {
+            finish(server, false, true);
+        }
+    }
+
+    void finish(MinecraftServer server, boolean cleared, boolean deathExit) {
+        if (finished) {
+            return;
+        }
+        finished = true;
+        removeBossBar(server);
+        reviveAllDowned(server);
+        List<ServerPlayer> membersOnline = onlineMembers(server);
+        int baseExp = totalExp;
+        PlayerProgressData progress = PlayerProgressData.get(server);
+        for (ServerPlayer player : membersOnline) {
+            int d = Math.min(4, deaths.getOrDefault(player.getUUID(), 0));
+            double factor = 1.0 - 0.05 * d;
+            int exp = cleared || baseExp > 0 ? (int) Math.round(baseExp * factor) : 0;
+            if (exp > 0) {
+                int levels = progress.addRiftExp(player.getUUID(), exp);
+                player.displayClientMessage(Component.translatable("message.riftcharms.dungeon.exp_gained",
+                        exp, d), false);
+                if (levels > 0) {
+                    player.displayClientMessage(Component.translatable("message.riftcharms.dungeon.level_up",
+                            progress.getRiftLevel(player.getUUID())), false);
+                }
+            }
+            clearBranchEffects(player);
+            if (!cleared || deathExit) {
+                applyDeathPenalty(player);
+            }
+            teleportOut(server, player);
+        }
+        DungeonManager.unregister(this);
+    }
+
+    private void applyDeathPenalty(ServerPlayer player) {
+        // 装备当前耐久减半（至少保留 1 点）
+        for (ItemStack stack : player.getInventory().items) {
+            if (!stack.isEmpty() && stack.isDamageableItem()) {
+                halveDurability(stack);
+            }
+        }
+        for (ItemStack stack : player.getInventory().armor) {
+            if (!stack.isEmpty() && stack.isDamageableItem()) {
+                halveDurability(stack);
+            }
+        }
+        ItemStack offhand = player.getOffhandItem();
+        if (!offhand.isEmpty() && offhand.isDamageableItem()) {
+            halveDurability(offhand);
+        }
+        player.setHealth(3 + random.nextInt(3));
+        FoodData food = player.getFoodData();
+        food.setFoodLevel(3 + random.nextInt(3));
+        food.setSaturation(Math.min(food.getFoodLevel(), 3 + random.nextInt(3)));
+        player.addEffect(new MobEffectInstance(MobEffects.MOVEMENT_SLOWDOWN, 1200, 0));
+        player.addEffect(new MobEffectInstance(MobEffects.WEAKNESS, 1200, 0));
+    }
+
+    private static void halveDurability(ItemStack stack) {
+        int max = stack.getMaxDamage();
+        if (max <= 0) {
+            return;
+        }
+        int remaining = Math.max(0, max - stack.getDamageValue());
+        int nextRemaining = Math.max(1, remaining / 2);
+        stack.setDamageValue(Math.max(0, max - nextRemaining));
+    }
+
+    void removeMember(MinecraftServer server, UUID playerId) {
+        members.remove(playerId);
+        portalHold.remove(playerId);
+        DownedState state = downed.remove(playerId);
+        ServerPlayer player = server.getPlayerList().getPlayer(playerId);
+        if (player != null && state != null) {
+            player.setInvulnerable(state.wasInvulnerable());
+            player.setGameMode(state.originalGameMode() == null ? GameType.SURVIVAL : state.originalGameMode());
+            teleportOut(server, player);
+        }
+        if (members.isEmpty()) {
+            removeBossBar(server);
+            finished = true;
+            DungeonManager.unregister(this);
+        }
+    }
+
+    private void clearBranchEffects(ServerPlayer player) {
+        player.removeEffect(MobEffects.DAMAGE_BOOST);
+        player.removeEffect(MobEffects.WEAKNESS);
+    }
+
+    private void teleportOut(MinecraftServer server, ServerPlayer player) {
+        ServerLevel overworld = server.overworld();
+        BlockPos spawn = overworld.getSharedSpawnPos();
+        player.teleportTo(overworld, spawn.getX() + 0.5, spawn.getY() + 1.0, spawn.getZ() + 0.5,
+                overworld.getSharedSpawnAngle(), 0.0f);
+    }
+
+    private void teleportMembers(MinecraftServer server, Vec3 target, float yRot) {
+        ServerLevel level = server.getLevel(DungeonManager.RIFT_DIMENSION);
+        if (level == null) {
+            return;
+        }
+        for (ServerPlayer player : onlineMembers(server)) {
+            player.teleportTo(level, target.x, target.y, target.z, yRot, 0.0f);
+            player.setDeltaMovement(Vec3.ZERO);
+            player.fallDistance = 0;
+        }
+    }
+
+    private List<ServerPlayer> onlineMembers(MinecraftServer server) {
+        List<ServerPlayer> result = new ArrayList<>();
+        for (UUID id : members) {
+            ServerPlayer player = server.getPlayerList().getPlayer(id);
+            if (player != null) {
+                result.add(player);
+            }
+        }
+        return result;
+    }
+
+    private List<ServerPlayer> aliveMembers(MinecraftServer server) {
+        List<ServerPlayer> result = new ArrayList<>();
+        for (ServerPlayer player : onlineMembers(server)) {
+            if (!downed.containsKey(player.getUUID())) {
+                result.add(player);
+            }
+        }
+        return result;
+    }
+
+    private void broadcast(Component message) {
+        for (ServerPlayer player : onlineMembersIfAny()) {
+            player.displayClientMessage(message, false);
+        }
+    }
+
+    private List<ServerPlayer> onlineMembersIfAny() {
+        List<ServerPlayer> result = new ArrayList<>();
+        if (DungeonManager.server() != null) {
+            result.addAll(onlineMembers(DungeonManager.server()));
+        }
+        return result;
+    }
+
+    static void giveOrDrop(ServerPlayer player, ItemStack stack) {
+        if (stack.isEmpty()) {
+            return;
+        }
+        if (!player.getInventory().add(stack)) {
+            player.drop(stack, false);
+        }
+        player.inventoryMenu.broadcastChanges();
+    }
+}
