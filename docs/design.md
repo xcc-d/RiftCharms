@@ -167,6 +167,7 @@
 
 ### D9.4 文本 key 约定
 - `item.riftcharms.charm_<name>`、`tag.riftcharms.tag_<name>`、`affix.riftcharms.affix_<name>` 等，key 与 ID 一致
+- 面板与按键文本使用 `screen.riftcharms.*`、`key.riftcharms.*`、`key.categories.riftcharms`
 - `en_us.json` 与 `zh_cn.json` 同步维护
 
 ## D10 设计与代码映射
@@ -220,3 +221,12 @@
 进入地牢（装备剥离）→ 清怪（标签计数生效）→ 开门 → 凑够 6 件触发根基 → 弹出分支选择 → 激活分支 → 技能可用 → 击败 Boss → 带出饰品 → 熟练度增长
 
 跑通后再扩展：标签种类、房间主题、词缀系统、局外成长。
+
+## D14 角色信息面板
+
+- 只读面板，入口：默认快捷键 `B` 或 Curios 界面按钮「角色信息」
+- 顶部页签切换：羁绊 / 熟练度 / 技能
+- 羁绊页：客户端向服务端请求当前角色快照；仅展示计数 > 0 的羁绊，显示当前计数、各阈值档达成状态（达成/未达成）与阈值效果说明；数据结构由 `TagTracker` / `TagThresholds` 生成
+- 熟练度页、技能页：预留给后续系统的展示入口
+- 关闭方式：`Esc`、再次按面板快捷键、按背包键（默认 `E`）
+- 网络同步：独立只读快照通道 `riftcharms:character_info`；面板数据不持久化，随请求刷新
