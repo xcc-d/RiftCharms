@@ -16,6 +16,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import net.minecraft.ChatFormatting;
 import net.minecraft.client.gui.GuiGraphics;
 import net.minecraft.client.gui.components.Button;
 import net.minecraft.client.gui.screens.Screen;
@@ -27,9 +28,9 @@ import org.lwjgl.glfw.GLFW;
 /**
  * 角色信息面板：顶部页签切换羁绊 / 熟练度 / 技能（roadmap P0-T12 / P0-T06 / P0-T07）。
  *
- * <p>熟练度页只展示各行为进度条的等级与整数经验进度；技能页左侧 2/3 按熟练度类型分组
- * 展示被动/主动技能（组内按等级从上到下排序），右侧 1/3 为被动/主动技能栏与命名预设
- * （保存按钮 + 预设列表对话框：搜索、删除、点击读取）。
+ * <p>熟练度页只展示各行为进度条的等级与整数经验进度；技能页左侧 2/3 中，最左列为熟练度类型按钮，
+ * 中间列出选中类型下的被动/主动技能（组内按等级从上到下排序），右侧 1/3 为被动/主动技能栏与命名预设
+ * （保存按钮 + 预设列表对话框：搜索、删除、点击读取）。鼠标悬停技能行或已装配技能槽时显示完整效果提示。
  */
 public class CharacterInfoScreen extends Screen {
 
@@ -86,6 +87,9 @@ public class CharacterInfoScreen extends Screen {
     private record PresetHit(int x1, int y1, int x2, int y2, int presetId, boolean delete) {
     }
 
+    private record CategoryHit(int x1, int y1, int x2, int y2, String trackId) {
+    }
+
     private record SkillGroup(String trackId, Component trackName, int level, int maxLevel,
                               List<PassiveLine> passives, List<ActiveSkillLine> actives) {
     }
@@ -106,7 +110,11 @@ public class CharacterInfoScreen extends Screen {
     private static final int COLOR_BAR_BG = 0xFF333333;
     private static final int COLOR_INPUT_BG = 0xFF1E1E1E;
     private static final int COLOR_INPUT_BORDER = 0xFFB0B0B0;
-    private static final int COLOR_MODAL_BG = 0xF0101010;
+    private static final int COLOR_MODAL_BG = 0xFF141414;
+    private static final int COLOR_MODAL_LIST_BG = 0xFF0A0A0A;
+    private static final int CATEGORY_WIDTH = 62;
+    private static final int CATEGORY_HEIGHT = 20;
+    private static final int CATEGORY_GAP = 3;
     private static final int SKILL_ROW_HEIGHT = 22;
     private static final int GROUP_HEADER_HEIGHT = 15;
     private static final int GROUP_EMPTY_HEIGHT = 16;
@@ -130,6 +138,7 @@ public class CharacterInfoScreen extends Screen {
     private final List<RightButtonHit> rightButtonHits = new ArrayList<>();
     private final List<ModalButtonHit> modalButtonHits = new ArrayList<>();
     private final List<PresetHit> presetHits = new ArrayList<>();
+    private final List<CategoryHit> categoryHits = new ArrayList<>();
     private SkillHit draggingSkill;
     private double dragStartX;
     private double dragStartY;
@@ -140,6 +149,14 @@ public class CharacterInfoScreen extends Screen {
     private int skillListBottom;
     private int skillScroll;
     private int skillMaxScroll;
+    private String selectedSkillTrack;
+    private int categoryScroll;
+    private int categoryMaxScroll;
+    private int categoryLeft;
+    private int categoryRight;
+    private int categoryTop;
+    private int categoryBottom;
+    private List<Component> hoveredSkillTooltip;
 
     private Modal modal = Modal.NONE;
     private InputField activeInput = InputField.NONE;
@@ -238,6 +255,15 @@ public class CharacterInfoScreen extends Screen {
         if (button != 0 || activeTab != Tab.SKILLS) {
             return false;
         }
+        for (CategoryHit hit : categoryHits) {
+            if (inside(mouseX, mouseY, hit.x1(), hit.y1(), hit.x2(), hit.y2())) {
+                if (!hit.trackId().equals(selectedSkillTrack)) {
+                    selectedSkillTrack = hit.trackId();
+                    skillScroll = 0;
+                }
+                return true;
+            }
+        }
         for (RightButtonHit hit : rightButtonHits) {
             if (inside(mouseX, mouseY, hit.x1(), hit.y1(), hit.x2(), hit.y2())) {
                 if (hit.button() == RightButton.OPEN_SAVE) {
@@ -318,10 +344,20 @@ public class CharacterInfoScreen extends Screen {
         if (modal == Modal.SAVE_PRESET) {
             return true;
         }
-        if (activeTab == Tab.SKILLS && inside(mouseX, mouseY, skillListLeft, skillListTop,
-                skillListRight, skillListBottom)) {
-            skillScroll = clamp(skillScroll - (int) Math.round(delta * 24), 0, skillMaxScroll);
-            return true;
+        if (activeTab == Tab.SKILLS) {
+            int step = (int) Math.round(delta * 24);
+            if (categoryMaxScroll > 0
+                    && inside(mouseX, mouseY, categoryLeft, categoryTop, categoryRight, categoryBottom)) {
+                categoryScroll = clamp(categoryScroll - step, 0, categoryMaxScroll);
+                return true;
+            }
+            boolean overCategory = inside(mouseX, mouseY, categoryLeft, categoryTop,
+                    categoryRight, categoryBottom);
+            if (overCategory || inside(mouseX, mouseY, skillListLeft, skillListTop,
+                    skillListRight, skillListBottom)) {
+                skillScroll = clamp(skillScroll - step, 0, skillMaxScroll);
+                return true;
+            }
         }
         return super.mouseScrolled(mouseX, mouseY, delta);
     }
@@ -418,6 +454,8 @@ public class CharacterInfoScreen extends Screen {
         skillHits.clear();
         slotHits.clear();
         rightButtonHits.clear();
+        categoryHits.clear();
+        hoveredSkillTooltip = null;
         Snapshot snapshot = CharacterInfoClientState.snapshot();
         if (snapshot == null) {
             graphics.drawCenteredString(this.font, Component.translatable("screen.riftcharms.loading"),
@@ -441,59 +479,104 @@ public class CharacterInfoScreen extends Screen {
         if (listBottom <= listTop) {
             listBottom = bottom;
         }
-        skillListLeft = left;
-        skillListRight = listRight;
-        skillListTop = listTop;
-        skillListBottom = listBottom;
 
         List<SkillGroup> groups = buildSkillGroups(snapshot);
-        int totalHeight = skillContentHeight(groups);
-        skillMaxScroll = Math.max(0, totalHeight - (listBottom - listTop));
+        SkillGroup selected = findSelectedGroup(groups);
+        int categoryAreaRight = left + CATEGORY_WIDTH;
+        categoryLeft = left;
+        categoryRight = categoryAreaRight;
+        categoryTop = listTop;
+        categoryBottom = listBottom;
+
+        // 最左侧：熟练度类型按钮
+        int categoryTotalHeight = categoryContentHeight(groups);
+        categoryMaxScroll = Math.max(0, categoryTotalHeight - (listBottom - listTop));
+        categoryScroll = clamp(categoryScroll, 0, categoryMaxScroll);
+        int categoryButtonRight = categoryAreaRight - 4;
+        graphics.enableScissor(left, listTop, categoryAreaRight, listBottom);
+        int categoryY = listTop - categoryScroll;
+        for (SkillGroup group : groups) {
+            int clippedTop = Math.max(categoryY, listTop);
+            int clippedBottom = Math.min(categoryY + CATEGORY_HEIGHT, listBottom);
+            if (clippedTop < clippedBottom) {
+                boolean isSelected = selected != null && group.trackId().equals(selected.trackId());
+                boolean hovered = inside(mouseX, mouseY, left, clippedTop, categoryButtonRight, clippedBottom);
+                int fill = isSelected ? 0xFF2D5A2D : hovered ? 0xFF3A3A3A : 0xFF242424;
+                graphics.fill(left, categoryY, categoryButtonRight, categoryY + CATEGORY_HEIGHT, fill);
+                drawBorder(graphics, left, categoryY, categoryButtonRight, categoryY + CATEGORY_HEIGHT,
+                        isSelected ? COLOR_REACHED : COLOR_BORDER);
+                String label = this.font.plainSubstrByWidth(group.trackName().getString(),
+                        Math.max(8, CATEGORY_WIDTH - 12));
+                graphics.drawString(this.font, label,
+                        left + (categoryButtonRight - left - this.font.width(label)) / 2,
+                        categoryY + (CATEGORY_HEIGHT - this.font.lineHeight) / 2 + 1,
+                        isSelected ? COLOR_TITLE : COLOR_TEXT);
+                categoryHits.add(new CategoryHit(left, clippedTop, categoryButtonRight, clippedBottom,
+                        group.trackId()));
+            }
+            categoryY += CATEGORY_HEIGHT + CATEGORY_GAP;
+        }
+        graphics.disableScissor();
+        if (categoryMaxScroll > 0) {
+            drawScrollbar(graphics, categoryAreaRight - 3, listTop, listBottom, categoryScroll,
+                    categoryMaxScroll, listBottom - listTop);
+        }
+
+        // 中间：当前选中类型下的具体技能
+        int skillsLeft = categoryAreaRight + 4;
+        int skillsTop = listTop + GROUP_HEADER_HEIGHT;
+        if (skillsTop >= listBottom) {
+            skillsTop = listTop;
+        }
+        if (selected != null) {
+            MutableComponent header = Component.literal("").append(selected.trackName());
+            if (selected.maxLevel() > 0) {
+                header.append(Component.literal("  Lv." + selected.level() + "/" + selected.maxLevel()));
+            }
+            int headerBottom = Math.min(skillsTop, listBottom);
+            if (headerBottom > listTop) {
+                graphics.fill(skillsLeft, listTop, listRight, headerBottom, 0x30FFFFFF);
+                graphics.drawString(this.font, header, skillsLeft + 2, listTop + 3, COLOR_WARN);
+            }
+        }
+        skillListLeft = skillsLeft;
+        skillListRight = listRight;
+        skillListTop = skillsTop;
+        skillListBottom = listBottom;
+
+        int contentHeight = selected == null ? 0 : singleGroupContentHeight(selected);
+        skillMaxScroll = Math.max(0, contentHeight - (listBottom - skillsTop));
         skillScroll = clamp(skillScroll, 0, skillMaxScroll);
 
-        int y = listTop - skillScroll;
-        graphics.enableScissor(left, listTop, listRight, listBottom);
-        for (SkillGroup group : groups) {
-            if (y + GROUP_HEADER_HEIGHT > listTop && y < listBottom) {
-                MutableComponent header = Component.literal("")
-                        .append(group.trackName());
-                if (group.maxLevel() > 0) {
-                    header.append(Component.literal("  Lv." + group.level() + "/" + group.maxLevel()));
+        int y = skillsTop - skillScroll;
+        graphics.enableScissor(skillsLeft, skillsTop, listRight, listBottom);
+        if (selected != null) {
+            if (selected.passives().isEmpty() && selected.actives().isEmpty()) {
+                graphics.drawString(this.font, Component.translatable("screen.riftcharms.skills.group.empty"),
+                        skillsLeft + 8, y + 2, COLOR_MUTED);
+            } else {
+                for (PassiveLine passive : selected.passives()) {
+                    if (y + SKILL_ROW_HEIGHT > skillsTop && y < listBottom) {
+                        drawPassiveRow(graphics, skillsLeft, listRight, y, passive, mouseX, mouseY);
+                        skillHits.add(new SkillHit(skillsLeft, y, listRight, y + SKILL_ROW_HEIGHT, true,
+                                passive.id(), passive.unlocked(), passive.equipped()));
+                    }
+                    y += SKILL_ROW_HEIGHT;
                 }
-                graphics.fill(left, y, listRight, y + GROUP_HEADER_HEIGHT, 0x30FFFFFF);
-                graphics.drawString(this.font, header, left + 2, y + 3, COLOR_WARN);
-            }
-            y += GROUP_HEADER_HEIGHT;
-
-            if (group.passives().isEmpty() && group.actives().isEmpty()) {
-                if (y + GROUP_EMPTY_HEIGHT > listTop && y < listBottom) {
-                    graphics.drawString(this.font, Component.translatable("screen.riftcharms.skills.group.empty"),
-                            left + 10, y + 2, COLOR_MUTED);
+                for (ActiveSkillLine active : selected.actives()) {
+                    if (y + SKILL_ROW_HEIGHT > skillsTop && y < listBottom) {
+                        drawActiveRow(graphics, skillsLeft, listRight, y, active, mouseX, mouseY);
+                        skillHits.add(new SkillHit(skillsLeft, y, listRight, y + SKILL_ROW_HEIGHT, false,
+                                active.id(), active.unlocked(), active.equipped()));
+                    }
+                    y += SKILL_ROW_HEIGHT;
                 }
-                y += GROUP_EMPTY_HEIGHT;
-                continue;
-            }
-            for (PassiveLine passive : group.passives()) {
-                if (y + SKILL_ROW_HEIGHT > listTop && y < listBottom) {
-                    drawPassiveRow(graphics, left, listRight, y, passive, snapshot, mouseX, mouseY);
-                    skillHits.add(new SkillHit(left, y, listRight, y + SKILL_ROW_HEIGHT, true, passive.id(),
-                            passive.unlocked(), passive.equipped()));
-                }
-                y += SKILL_ROW_HEIGHT;
-            }
-            for (ActiveSkillLine active : group.actives()) {
-                if (y + SKILL_ROW_HEIGHT > listTop && y < listBottom) {
-                    drawActiveRow(graphics, left, listRight, y, active, snapshot, mouseX, mouseY);
-                    skillHits.add(new SkillHit(left, y, listRight, y + SKILL_ROW_HEIGHT, false, active.id(),
-                            active.unlocked(), active.equipped()));
-                }
-                y += SKILL_ROW_HEIGHT;
             }
         }
         graphics.disableScissor();
         if (skillMaxScroll > 0) {
-            drawScrollbar(graphics, listRight - 3, listTop, listBottom, skillScroll, skillMaxScroll,
-                    listBottom - listTop);
+            drawScrollbar(graphics, listRight - 3, skillsTop, listBottom, skillScroll, skillMaxScroll,
+                    listBottom - skillsTop);
         }
         String hint = Component.translatable("screen.riftcharms.skills.hint").getString();
         graphics.drawString(this.font, this.font.plainSubstrByWidth(hint, leftWidth), left, hintY, COLOR_MUTED);
@@ -525,7 +608,7 @@ public class CharacterInfoScreen extends Screen {
             }
         }
         py = renderSlots(graphics, panelContentLeft, panelContentRight, py,
-                equippedPassiveIds, snapshot.passiveSlotsLimit(), true, mouseX, mouseY);
+                equippedPassiveIds, snapshot.passiveSlotsLimit(), true, snapshot, mouseX, mouseY);
 
         py += 3;
         if (py + this.font.lineHeight <= bottom) {
@@ -540,7 +623,7 @@ public class CharacterInfoScreen extends Screen {
             }
         }
         py = renderSlots(graphics, panelContentLeft, panelContentRight, py,
-                equippedActiveIds, snapshot.activeSlotsLimit(), false, mouseX, mouseY);
+                equippedActiveIds, snapshot.activeSlotsLimit(), false, snapshot, mouseX, mouseY);
 
         py += 3;
         if (py + this.font.lineHeight + 3 + 14 <= bottom) {
@@ -567,6 +650,9 @@ public class CharacterInfoScreen extends Screen {
         if (draggingSkill != null) {
             Component name = skillName(draggingSkill.id());
             graphics.drawString(this.font, name, mouseX + 8, mouseY - 8, COLOR_WARN);
+        }
+        if (hoveredSkillTooltip != null && draggingSkill == null && modal == Modal.NONE) {
+            graphics.renderComponentTooltip(this.font, hoveredSkillTooltip, mouseX, mouseY);
         }
     }
 
@@ -607,18 +693,45 @@ public class CharacterInfoScreen extends Screen {
         return groups;
     }
 
-    private int skillContentHeight(List<SkillGroup> groups) {
-        int height = 0;
-        for (SkillGroup group : groups) {
-            height += GROUP_HEADER_HEIGHT;
-            int count = group.passives().size() + group.actives().size();
-            height += count == 0 ? GROUP_EMPTY_HEIGHT : count * SKILL_ROW_HEIGHT;
+    private SkillGroup findSelectedGroup(List<SkillGroup> groups) {
+        if (groups.isEmpty()) {
+            return null;
         }
-        return height;
+        if (selectedSkillTrack != null) {
+            for (SkillGroup group : groups) {
+                if (group.trackId().equals(selectedSkillTrack)) {
+                    return group;
+                }
+            }
+        }
+        SkillGroup chosen = null;
+        for (SkillGroup group : groups) {
+            if (!group.passives().isEmpty() || !group.actives().isEmpty()) {
+                chosen = group;
+                break;
+            }
+        }
+        if (chosen == null) {
+            chosen = groups.get(0);
+        }
+        selectedSkillTrack = chosen.trackId();
+        return chosen;
+    }
+
+    private int categoryContentHeight(List<SkillGroup> groups) {
+        if (groups.isEmpty()) {
+            return 0;
+        }
+        return groups.size() * CATEGORY_HEIGHT + (groups.size() - 1) * CATEGORY_GAP;
+    }
+
+    private int singleGroupContentHeight(SkillGroup group) {
+        int count = group.passives().size() + group.actives().size();
+        return count == 0 ? GROUP_EMPTY_HEIGHT : count * SKILL_ROW_HEIGHT;
     }
 
     private void drawPassiveRow(GuiGraphics graphics, int left, int right, int y, PassiveLine passive,
-                                Snapshot snapshot, int mouseX, int mouseY) {
+                                int mouseX, int mouseY) {
         Component name = skillName(passive.id());
         Component status = Component.translatable(skillStatusKey(passive.unlocked(), passive.equipped()));
         List<Component> effects = decodeEffects(passive.effectJson());
@@ -629,12 +742,14 @@ public class CharacterInfoScreen extends Screen {
             }
             detail.append(effects.get(i));
         }
+        List<Component> tooltip = buildPassiveTooltip(passive);
         drawSkillRow(graphics, left, right, y, name, true, passive.level(), passive.unlocked(),
-                status, detail, skillStatusColor(passive.unlocked(), passive.equipped()), mouseX, mouseY);
+                status, detail, skillStatusColor(passive.unlocked(), passive.equipped()), tooltip,
+                mouseX, mouseY);
     }
 
     private void drawActiveRow(GuiGraphics graphics, int left, int right, int y, ActiveSkillLine active,
-                               Snapshot snapshot, int mouseX, int mouseY) {
+                               int mouseX, int mouseY) {
         Component name = skillName(active.id());
         Component status = Component.translatable(skillStatusKey(active.unlocked(), active.equipped()));
         MutableComponent detail = Component.literal("")
@@ -642,16 +757,19 @@ public class CharacterInfoScreen extends Screen {
                         plainNumber(active.cooldownTicks() / 20.0)))
                 .append(Component.literal(" · "))
                 .append(Component.translatable("skill." + namespacePath(active.id()) + ".desc"));
+        List<Component> tooltip = buildActiveTooltip(active);
         drawSkillRow(graphics, left, right, y, name, false, active.level(), active.unlocked(),
-                status, detail, skillStatusColor(active.unlocked(), active.equipped()), mouseX, mouseY);
+                status, detail, skillStatusColor(active.unlocked(), active.equipped()), tooltip,
+                mouseX, mouseY);
     }
 
     private void drawSkillRow(GuiGraphics graphics, int left, int right, int y,
                               Component name, boolean passive, int level, boolean unlocked,
                               Component status, Component detail,
-                              int statusColor, int mouseX, int mouseY) {
+                              int statusColor, List<Component> tooltip, int mouseX, int mouseY) {
         if (inside(mouseX, mouseY, left, y, right, y + SKILL_ROW_HEIGHT)) {
             graphics.fill(left, y, right, y + SKILL_ROW_HEIGHT, COLOR_ROW_HOVER);
+            hoveredSkillTooltip = tooltip;
         }
         int nameColor = unlocked ? COLOR_TEXT : COLOR_MUTED;
         graphics.drawString(this.font, name, left + 4, y + 2, nameColor);
@@ -667,8 +785,83 @@ public class CharacterInfoScreen extends Screen {
         graphics.drawString(this.font, detailText, left + 12, y + 12, COLOR_MUTED);
     }
 
+    private List<Component> buildPassiveTooltip(PassiveLine passive) {
+        List<Component> lines = new ArrayList<>();
+        lines.add(skillTooltipHeader(passive.id(), true, passive.level()));
+        lines.add(skillTooltipStatus(passive.unlocked(), passive.equipped()));
+        lines.add(Component.translatable("screen.riftcharms.skill.tooltip.unlock",
+                        trackName(passive.proficiency()), passive.level())
+                .withStyle(passive.unlocked() ? ChatFormatting.GRAY : ChatFormatting.RED));
+        List<Component> effects = decodeEffects(passive.effectJson());
+        if (effects.isEmpty()) {
+            lines.add(Component.translatable("screen.riftcharms.skill.tooltip.no_effects")
+                    .withStyle(ChatFormatting.GRAY));
+        } else {
+            lines.add(Component.translatable("screen.riftcharms.skill.tooltip.effects")
+                    .withStyle(ChatFormatting.YELLOW));
+            for (Component effect : effects) {
+                lines.add(Component.literal(" · ").withStyle(ChatFormatting.DARK_GRAY).append(effect));
+            }
+        }
+        return lines;
+    }
+
+    private List<Component> buildActiveTooltip(ActiveSkillLine active) {
+        List<Component> lines = new ArrayList<>();
+        lines.add(skillTooltipHeader(active.id(), false, active.level()));
+        lines.add(skillTooltipStatus(active.unlocked(), active.equipped()));
+        lines.add(Component.translatable("screen.riftcharms.skill.cooldown",
+                        plainNumber(active.cooldownTicks() / 20.0))
+                .withStyle(ChatFormatting.GRAY));
+        lines.add(Component.translatable("screen.riftcharms.skill.tooltip.unlock",
+                        trackName(active.proficiency()), active.level())
+                .withStyle(active.unlocked() ? ChatFormatting.GRAY : ChatFormatting.RED));
+        lines.add(Component.translatable("screen.riftcharms.skill.tooltip.active_effects")
+                .withStyle(ChatFormatting.YELLOW));
+        lines.add(Component.literal(" · ").withStyle(ChatFormatting.DARK_GRAY)
+                .append(Component.translatable("skill." + namespacePath(active.id()) + ".desc")));
+        return lines;
+    }
+
+    private Component skillTooltipHeader(String id, boolean passive, int level) {
+        return Component.literal("")
+                .append(skillName(id).copy().withStyle(ChatFormatting.WHITE))
+                .append(Component.literal(" [").withStyle(ChatFormatting.DARK_GRAY))
+                .append(Component.translatable(passive
+                        ? "screen.riftcharms.skill.type_passive"
+                        : "screen.riftcharms.skill.type_active").withStyle(passive
+                        ? ChatFormatting.AQUA : ChatFormatting.GOLD))
+                .append(Component.literal("]").withStyle(ChatFormatting.DARK_GRAY))
+                .append(Component.literal(" Lv." + level).withStyle(ChatFormatting.GRAY));
+    }
+
+    private Component skillTooltipStatus(boolean unlocked, boolean equipped) {
+        Component status = Component.translatable(skillStatusKey(unlocked, equipped));
+        ChatFormatting color = !unlocked
+                ? ChatFormatting.GRAY
+                : equipped ? ChatFormatting.GREEN : ChatFormatting.WHITE;
+        return Component.translatable("screen.riftcharms.skill.tooltip.status", status).withStyle(color);
+    }
+
+    private List<Component> buildTooltipById(Snapshot snapshot, String id, boolean passive) {
+        if (passive) {
+            for (PassiveLine line : snapshot.passives()) {
+                if (line.id().equals(id)) {
+                    return buildPassiveTooltip(line);
+                }
+            }
+        } else {
+            for (ActiveSkillLine line : snapshot.activeSkills()) {
+                if (line.id().equals(id)) {
+                    return buildActiveTooltip(line);
+                }
+            }
+        }
+        return null;
+    }
+
     private int renderSlots(GuiGraphics graphics, int left, int right, int y, List<String> ids,
-                            int limit, boolean passive, int mouseX, int mouseY) {
+                            int limit, boolean passive, Snapshot snapshot, int mouseX, int mouseY) {
         for (int i = 0; i < limit; i++) {
             if (y + 17 > skillsPanelBottom) {
                 return y;
@@ -684,6 +877,9 @@ public class CharacterInfoScreen extends Screen {
             } else {
                 graphics.drawString(this.font, skillName(id), left + 4, y + 3, COLOR_TEXT);
                 slotHits.add(new SlotHit(left, y, right, y + 16, passive, id));
+                if (hovered && hoveredSkillTooltip == null) {
+                    hoveredSkillTooltip = buildTooltipById(snapshot, id, passive);
+                }
             }
             y += 17;
         }
@@ -822,7 +1018,7 @@ public class CharacterInfoScreen extends Screen {
         modalListY = listY;
         modalListRight = listRight;
         modalListBottom = listBottom;
-        graphics.fill(listX, listY, listRight, listBottom, 0x30000000);
+        graphics.fill(listX, listY, listRight, listBottom, COLOR_MODAL_LIST_BG);
         drawBorder(graphics, listX, listY, listRight, listBottom, COLOR_BORDER);
 
         Snapshot snapshot = CharacterInfoClientState.snapshot();
