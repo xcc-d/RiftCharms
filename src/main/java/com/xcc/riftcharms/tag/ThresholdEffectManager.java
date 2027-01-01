@@ -51,6 +51,10 @@ public final class ThresholdEffectManager {
         for (ItemEffects.ActiveEffect item : ItemEffects.activeEffects(player)) {
             active.add(new ActiveEffect(item.sourceKey(), item.effect()));
         }
+        for (com.xcc.riftcharms.affix.PassiveEffects.ActiveEffect passive
+                : com.xcc.riftcharms.affix.PassiveEffects.activeEffects(player)) {
+            active.add(new ActiveEffect(passive.sourceKey(), passive.effect()));
+        }
         return active;
     }
 
