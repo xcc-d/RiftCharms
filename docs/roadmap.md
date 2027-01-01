@@ -90,9 +90,9 @@
 - 验收：单件饰品即可生效独立效果，卸下立即清除；不同饰品搭配产生可感知差异；修改 JSON 即可调整效果与数值，不改源码；不破坏标签阈值效果；悬停提示展示效果且过长可按住 Shift 查看完整内容
 
 ### P0-T14 游戏内命令完善
-- 内容：统一 `/riftcharms` 命令根节点与三层权限（design D16、conventions C5）；玩家级 `status`（自身共鸣/专精/技能/预设概要）与 `tagcount`（调试模式）；管理级 `data`（已加载数据表核查）、`bond get/add/set/clear`（按标签修改持久化共鸣加值，最终计数夹在 0..该标签最高阈值档，不绕过上限）、`proficiency get/add/set/reset`（专精点数 ±n 与按等级设置）、`skill list/equip/unequip/clear`（与面板共用解锁/栏位/同级唯一校验并返回失败原因）、`slots charm|passive|active add/set/reset`（栏位上限 ±n：被动/主动超限时自动卸下并重算效果；饰品栏位经 Curios 扩缩容，缩减时占用则拒绝）；调试级 `effects`/`rules`（统一效果运行时与规则门控状态）与 `state reset <player> confirm`；参数补全来自已加载数据表；共鸣加值与栏位加值持久化到 `PlayerProgressData`（旧存档缺省为 0）
+- 内容：统一 `/riftcharms` 命令根节点与三层权限（design D16、conventions C5）；玩家级 `status`（自身共鸣/专精/技能/预设概要）与 `tagcount`（调试模式）；管理级 `data`（已加载数据表核查）、`bond get/add/set/clear`（按标签修改持久化共鸣加值，最终计数夹在 0..该标签最高阈值档，不绕过上限）、`proficiency get/add/set/reset`（专精点数 ±n 与按等级设置）、`skill list/equip/unequip/clear`（与面板共用解锁/栏位/同级唯一校验并返回失败原因）、`slots charm|passive|active add/set/reset`（栏位上限 ±n：被动/主动超限时自动卸下并重算效果；饰品栏位经 Curios 扩缩容，缩减时占用则拒绝）；调试级 `effects`/`rules`（统一效果运行时与规则门控状态）、`state save/restore/reset`（保存唯一状态快照、回溯到快照、确认后清空进度数据；快照含进度数据与裂隙饰品栏位数量，回溯不删除快照）；参数补全来自已加载数据表；共鸣加值与栏位加值持久化到 `PlayerProgressData`（旧存档缺省为 0）
 - 依赖：P0-T04、P0-T06、P0-T07
-- 验收：`/riftcharms` 各子命令按权限可用，补全正确；`bond add/set/clear` 增减共鸣计数并立即刷新阈值效果，超过最高档时显示封顶值；`proficiency add/set/reset` 正确升降级并触发解锁/失效清理与效果重算；`skill equip/unequip/clear` 校验与提示正确；`slots` 三类栏位增减生效、超出自动卸下或拒绝缩减、重进游戏后保留；`data`/`effects`/`rules`/`state reset` 仅调试模式与权限等级 2 可用
+- 验收：`/riftcharms` 各子命令按权限可用，补全正确；`bond add/set/clear` 增减共鸣计数并立即刷新阈值效果，超过最高档时显示封顶值；`proficiency add/set/reset` 正确升降级并触发解锁/失效清理与效果重算；`skill equip/unequip/clear` 校验与提示正确；`slots` 三类栏位增减生效、超出自动卸下或拒绝缩减、重进游戏后保留；`data`/`effects`/`rules`/`state` 仅调试模式与权限等级 2 可用；`state save` 后经任意调试改动/`state reset` 可被 `state restore ... confirm` 完整恢复，且跨存档重进后快照仍可用
 
 ### 依赖图
 

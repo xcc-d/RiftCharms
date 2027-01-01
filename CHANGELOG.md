@@ -20,4 +20,4 @@
   - 被动由对应进度条等级解锁，仍受被动栏位（初始 2）与「同一熟练度等级全局最多生效 1 个」限制；主动技能当前仅提供定义、解锁、装配与预设（按键释放与冷却效果待后续版本）；数据文件 `data/riftcharms/proficiency/<track>.json`、`data/riftcharms/passives/<id>.json`、`data/riftcharms/active_skills/<id>.json` 可调整，数值均为占位。
 - 新增游戏内命令 `/riftcharms`：
   - 玩家可用的 `/riftcharms status` 查看自身共鸣、专精、已装配技能与预设概况（`/riftcharms tagcount` 仍在调试模式下可用）。
-  - 管理员/调试命令：`bond`（直接增减某个共鸣计数，结果按该共鸣最高档封顶）、`proficiency`（增减/按等级设置/重置专精进度）、`skill`（查看技能状态，直接装配/卸下/清空，遵循与面板相同的解锁、栏位与同级唯一规则）、`slots`（增减/设置/重置被动栏位、主动按键位与裂隙饰品栏位上限，技能栏位缩减时自动卸下超出的技能）、`data`（查看已加载的数据表）；调试模式另提供 `effects`/`rules`（当前生效效果与规则状态）与 `state reset <玩家> confirm`（清空玩家进度数据）。
+  - 管理员/调试命令：`bond`（直接增减某个共鸣计数，结果按该共鸣最高档封顶）、`proficiency`（增减/按等级设置/重置专精进度）、`skill`（查看技能状态，直接装配/卸下/清空，遵循与面板相同的解锁、栏位与同级唯一规则）、`slots`（增减/设置/重置被动栏位、主动按键位与裂隙饰品栏位上限，技能栏位缩减时自动卸下超出的技能）、`data`（查看已加载的数据表）；调试模式另提供 `effects`/`rules`（当前生效效果与规则状态）与 `state save/restore/reset`（`state save <玩家>` 保存当前状态为唯一快照，`state restore <玩家> confirm` 回溯到快照，`state reset <玩家> confirm` 清空玩家进度数据；每名玩家仅保留一份快照，再次保存会覆盖，快照跨存档保留且重置后仍可回溯）。

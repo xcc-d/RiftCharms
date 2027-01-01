@@ -380,7 +380,7 @@
 |---|---|---|
 | 玩家级 | 任意玩家，仅作用于自己 | `status`（共鸣/专精/技能/预设概要）；`tagcount`（需 `debugMode`，玩家可查自身） |
 | 管理级 | 权限等级 2 | `tagcount <player>`、`data`、`bond get/add/set/clear`、`proficiency get/add/set/reset`、`skill list/equip/unequip/clear`、`slots <charm\|passive\|active> add/set/reset` |
-| 调试级 | 权限等级 2 且 `debugMode=true` | `effects [player]`（统一效果运行时与规则门控状态）、`rules [player]`、`state reset <player> confirm`（清空该玩家全部进度数据） |
+| 调试级 | 权限等级 2 且 `debugMode=true` | `effects [player]`（统一效果运行时与规则门控状态）、`rules [player]`、`state save <player>`（保存当前状态为唯一快照，再次保存覆盖）、`state restore <player> confirm`（回溯到快照）、`state reset <player> confirm`（清空该玩家全部进度数据，不清除快照） |
 
 - 目标 `player` 仅支持在线玩家；`track` / `tag` / `id` 参数补全列表来自已加载的数据表（阈值表、专精表、被动、主动目录），数据包新增条目无需改命令代码
 - 共鸣加值：`bond add/set` 修改持久化的按标签有符号加值（存储范围 ±1000），**最终计数 = 饰品实际件数 + 加值，夹在 `0..该标签最高阈值档`**（默认 6）；不绕过最高档上限，例如 `+n` 超过时仍显示最高档
@@ -388,3 +388,4 @@
 - 技能调试：`skill equip/unequip` 与面板共用同一套服务端校验（解锁、栏位上限、同熟练度等级全局唯一），失败返回具体原因
 - 栏位上限：`slots passive/active` 修改持久化栏位加值（被动上限 0..4，主动按键位 0..3），缩减时从装配列表末尾自动卸下超出的技能并重算效果；`slots charm` 通过 Curios 槽位扩容/缩容调整裂隙饰品栏位（安全范围 1..16，允许调试/奖励超过占位上限 7），缩减时若待移除栏位仍佩戴饰品则拒绝并提示，避免物品丢失
 - 网络/存档：共鸣加值、被动/主动栏位加值随 `PlayerProgressData` 持久化（新增 NBT 字段 `bond_bonus`、`passive_slot_bonus`、`active_slot_bonus`，旧存档缺省为 0）
+- 状态快照：每名玩家仅保留一份快照（`snapshot` NBT 字段），包含专精点数、已装配被动/主动、预设、共鸣加值、被动/主动栏位加值与裂隙饰品栏位数量；回溯时整体替换上述进度并用快照覆盖当前状态，同时把裂隙饰品栏位扩/缩回快照数量（待移除栏位仍佩戴饰品时拒绝回溯，避免丢失物品）；`state reset` 与回溯均不会删除快照本身，因此重置后仍可回溯
