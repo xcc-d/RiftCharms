@@ -1,8 +1,11 @@
 package com.xcc.riftcharms.client;
 
 import com.xcc.riftcharms.tag.CharacterInfoNetwork;
+import com.xcc.riftcharms.tag.CharacterInfoNetwork.MasteryLine;
+import com.xcc.riftcharms.tag.CharacterInfoNetwork.PassiveLine;
 import com.xcc.riftcharms.tag.CharacterInfoNetwork.TagLine;
 import com.xcc.riftcharms.tag.CharacterInfoNetwork.TierLine;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.List;
 import net.minecraft.client.gui.GuiGraphics;
@@ -13,7 +16,9 @@ import net.minecraft.network.chat.MutableComponent;
 import net.minecraft.resources.ResourceLocation;
 
 /**
- * 角色信息面板：顶部页签切换羁绊 / 熟练度 / 技能（roadmap P0-T12）。
+ * 角色信息面板：顶部页签切换羁绊 / 熟练度 / 技能（roadmap P0-T12 / P0-T06 / P0-T07）。
+ *
+ * <p>熟练度页展示各流派熟练度等级与被动列表；点击已解锁被动行即可切换装配状态。
  */
 public class CharacterInfoScreen extends Screen {
 
@@ -29,14 +34,19 @@ public class CharacterInfoScreen extends Screen {
         }
     }
 
-    private static final int DEFAULT_WIDTH = 360;
-    private static final int DEFAULT_HEIGHT = 220;
+    private record PassiveHit(int x1, int y1, int x2, int y2, PassiveLine line) {
+    }
+
+    private static final int DEFAULT_WIDTH = 420;
+    private static final int DEFAULT_HEIGHT = 280;
     private static final int COLOR_PANEL = 0xD0101010;
     private static final int COLOR_BORDER = 0xFF8A8A8A;
     private static final int COLOR_TITLE = 0xFFFFFFFF;
     private static final int COLOR_TEXT = 0xFFE0E0E0;
     private static final int COLOR_MUTED = 0xFF9A9A9A;
     private static final int COLOR_REACHED = 0xFF7CFF7C;
+    private static final int COLOR_WARN = 0xFFFFD37A;
+    private static final int COLOR_ROW_HOVER = 0x40FFFFFF;
 
     private Tab activeTab = Tab.BONDS;
     private int panelLeft;
@@ -45,6 +55,7 @@ public class CharacterInfoScreen extends Screen {
     private int panelHeight;
     private int tabWidth;
     private int tabY;
+    private final List<PassiveHit> passiveHits = new ArrayList<>();
 
     public CharacterInfoScreen() {
         super(Component.translatable("screen.riftcharms.character_info.title"));
@@ -89,6 +100,28 @@ public class CharacterInfoScreen extends Screen {
     }
 
     @Override
+    public boolean mouseClicked(double mouseX, double mouseY, int button) {
+        if (super.mouseClicked(mouseX, mouseY, button)) {
+            return true;
+        }
+        if (button == 0 && activeTab == Tab.MASTERY) {
+            for (PassiveHit hit : passiveHits) {
+                if (mouseX >= hit.x1() && mouseX <= hit.x2()
+                        && mouseY >= hit.y1() && mouseY <= hit.y2()) {
+                    if (hit.line().unlocked()) {
+                        ResourceLocation id = ResourceLocation.tryParse(hit.line().id());
+                        if (id != null) {
+                            CharacterInfoNetwork.togglePassive(id);
+                        }
+                    }
+                    return true;
+                }
+            }
+        }
+        return false;
+    }
+
+    @Override
     public void render(GuiGraphics graphics, int mouseX, int mouseY, float partialTick) {
         graphics.fill(0, 0, this.width, this.height, 0x80000000);
         graphics.fill(panelLeft, panelTop, panelLeft + panelWidth, panelTop + panelHeight, COLOR_PANEL);
@@ -111,8 +144,8 @@ public class CharacterInfoScreen extends Screen {
         int contentBottom = panelTop + panelHeight - 8;
         switch (activeTab) {
             case BONDS -> renderBonds(graphics, contentLeft, contentTop, contentRight, contentBottom);
-            case MASTERY -> renderPlaceholder(graphics,
-                    Component.translatable("screen.riftcharms.mastery.placeholder"), contentTop);
+            case MASTERY -> renderMastery(graphics, contentLeft, contentTop, contentRight, contentBottom,
+                    mouseX, mouseY);
             case SKILLS -> renderPlaceholder(graphics,
                     Component.translatable("screen.riftcharms.skills.placeholder"), contentTop);
         }
@@ -120,6 +153,121 @@ public class CharacterInfoScreen extends Screen {
 
     private void renderPlaceholder(GuiGraphics graphics, Component message, int y) {
         graphics.drawString(this.font, message, panelLeft + 12, y, COLOR_MUTED);
+    }
+
+    private void renderMastery(GuiGraphics graphics, int left, int top, int right, int bottom,
+                               int mouseX, int mouseY) {
+        passiveHits.clear();
+        CharacterInfoNetwork.Snapshot snapshot = CharacterInfoClientState.snapshot();
+        if (snapshot == null) {
+            graphics.drawCenteredString(this.font, Component.translatable("screen.riftcharms.loading"),
+                    this.width / 2, top + 8, COLOR_MUTED);
+            return;
+        }
+        int y = top;
+        for (MasteryLine mastery : snapshot.masteries()) {
+            if (y + this.font.lineHeight > bottom) {
+                return;
+            }
+            ResourceLocation id = ResourceLocation.tryParse(mastery.tagId());
+            Component schoolName = id == null
+                    ? Component.literal(mastery.tagId())
+                    : Component.translatable("tag." + id.getNamespace() + "." + id.getPath());
+            MutableComponent line = Component.literal("")
+                    .append(schoolName)
+                    .append(Component.literal("  Lv." + mastery.level() + "/" + mastery.maxLevel()))
+                    .append(Component.literal("  熟练度 " + plainNumber(mastery.points())));
+            if (mastery.nextThreshold() >= 0) {
+                line.append(Component.literal("/" + plainNumber(mastery.nextThreshold())));
+            } else {
+                line.append(Component.translatable("screen.riftcharms.mastery.max_level"));
+            }
+            graphics.drawString(this.font, line, left, y, COLOR_TITLE);
+            y += this.font.lineHeight + 2;
+        }
+
+        if (y + this.font.lineHeight > bottom) {
+            return;
+        }
+        graphics.drawString(this.font, Component.translatable("screen.riftcharms.mastery.passive_slots",
+                snapshot.passiveSlotsUsed(), snapshot.passiveSlotsLimit()), left, y, COLOR_TITLE);
+        y += this.font.lineHeight + 3;
+
+        if (snapshot.passives().isEmpty()) {
+            if (y + this.font.lineHeight <= bottom) {
+                graphics.drawString(this.font, Component.translatable("screen.riftcharms.mastery.passives_empty"),
+                        left, y, COLOR_MUTED);
+            }
+            return;
+        }
+
+        int rowHeight = 22;
+        int maxWidth = right - left;
+        for (PassiveLine passive : snapshot.passives()) {
+            if (y + rowHeight > bottom) {
+                break;
+            }
+            boolean hovered = mouseX >= left && mouseX <= right && mouseY >= y && mouseY < y + rowHeight;
+            if (hovered) {
+                graphics.fill(left, y, right, y + rowHeight, COLOR_ROW_HOVER);
+            }
+            ResourceLocation id = ResourceLocation.tryParse(passive.id());
+            Component passiveName = id == null
+                    ? Component.literal(passive.id())
+                    : Component.translatable("passive." + id.getNamespace() + "." + id.getPath());
+            Component status = Component.translatable(statusKey(passive));
+            int statusColor = statusColor(passive);
+            MutableComponent header = Component.literal("")
+                    .append(passiveName)
+                    .append(Component.literal("  Lv." + passive.level()));
+            graphics.drawString(this.font, header, left + 4, y + 2, passive.unlocked() ? COLOR_TEXT : COLOR_MUTED);
+            graphics.drawString(this.font, status, right - this.font.width(status) - 4, y + 2, statusColor);
+
+            List<Component> effects = decodeEffects(passive.effectJson());
+            if (!effects.isEmpty()) {
+                MutableComponent effectLine = Component.literal("");
+                for (int i = 0; i < effects.size(); i++) {
+                    if (i > 0) {
+                        effectLine.append(Component.literal(" / "));
+                    }
+                    effectLine.append(effects.get(i));
+                }
+                String text = this.font.plainSubstrByWidth(effectLine.getString(), maxWidth - 16);
+                graphics.drawString(this.font, text, left + 12, y + 12, COLOR_MUTED);
+            }
+            passiveHits.add(new PassiveHit(left, y, right, y + rowHeight, passive));
+            y += rowHeight;
+        }
+        if (y + this.font.lineHeight <= bottom) {
+            graphics.drawString(this.font, Component.translatable("screen.riftcharms.mastery.hint"),
+                    left, y + 1, COLOR_MUTED);
+        }
+    }
+
+    private static String statusKey(PassiveLine passive) {
+        if (!passive.unlocked()) {
+            return "screen.riftcharms.mastery.status.locked";
+        }
+        if (passive.active()) {
+            return "screen.riftcharms.mastery.status.equipped_active";
+        }
+        if (passive.equipped()) {
+            return "screen.riftcharms.mastery.status.equipped_inactive";
+        }
+        return "screen.riftcharms.mastery.status.available";
+    }
+
+    private static int statusColor(PassiveLine passive) {
+        if (!passive.unlocked()) {
+            return COLOR_MUTED;
+        }
+        if (passive.active()) {
+            return COLOR_REACHED;
+        }
+        if (passive.equipped()) {
+            return COLOR_WARN;
+        }
+        return COLOR_TEXT;
     }
 
     private void renderBonds(GuiGraphics graphics, int left, int top, int right, int bottom) {
@@ -181,6 +329,10 @@ public class CharacterInfoScreen extends Screen {
             }
             y += 4;
         }
+    }
+
+    private static String plainNumber(double value) {
+        return BigDecimal.valueOf(value).stripTrailingZeros().toPlainString();
     }
 
     private static List<Component> decodeEffects(List<String> jsons) {
