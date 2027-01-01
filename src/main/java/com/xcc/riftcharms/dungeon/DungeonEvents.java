@@ -11,6 +11,7 @@ import net.minecraftforge.event.AddReloadListenerEvent;
 import net.minecraftforge.event.TickEvent;
 import net.minecraftforge.event.entity.living.LivingDeathEvent;
 import net.minecraftforge.event.entity.living.LivingDestroyBlockEvent;
+import net.minecraftforge.event.entity.EntityTravelToDimensionEvent;
 import net.minecraftforge.event.entity.player.PlayerEvent;
 import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.event.level.BlockEvent;
@@ -116,6 +117,14 @@ public final class DungeonEvents {
     public static void onExplosionDetonate(ExplosionEvent.Detonate event) {
         if (event.getLevel().dimension().equals(DungeonManager.RIFT_DIMENSION)) {
             event.getAffectedBlocks().clear();
+        }
+    }
+
+    @SubscribeEvent
+    public static void onTravelToDimension(EntityTravelToDimensionEvent event) {
+        // 地牢传送门使用地狱门材质，但只由模组逻辑传送，禁止原版传送去下界
+        if (event.getEntity().level().dimension().equals(DungeonManager.RIFT_DIMENSION)) {
+            event.setCanceled(true);
         }
     }
 

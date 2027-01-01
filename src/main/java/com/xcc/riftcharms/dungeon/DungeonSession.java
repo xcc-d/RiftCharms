@@ -93,6 +93,7 @@ final class DungeonSession {
     private boolean finished;
     private boolean awaitingDeathExit;
     private int totalExp;
+    private BlockState currentFloorState = Blocks.STONE_BRICKS.defaultBlockState();
     private Vec3 entryPoint;
     private Vec3 exitPoint;
     private Vec3 mainEntryPoint;
@@ -266,6 +267,7 @@ final class DungeonSession {
 
         DungeonCatalog.FloorDef floor = definition.floors().get(index);
         DungeonCatalog.RoomTemplate template = pickRoom(floor.rooms());
+        currentFloorState = state(template.floorBlock(), Blocks.STONE_BRICKS.defaultBlockState());
         buildRoom(level, template, originX, originZ);
         entryPoint = point(originX, originZ, template.entry());
         exitPoint = point(originX, originZ, template.exit());
@@ -316,6 +318,43 @@ final class DungeonSession {
         BlockPos pos = new BlockPos(x0 + localX, originY, z0 + localZ);
         level.setBlockAndUpdate(pos, Blocks.LODESTONE.defaultBlockState());
         return pos;
+    }
+
+    /** 生成 4x5 黑曜石框架、2x3 地狱门方块传送门；返回门内左下角锚点。仅供本模组地牢自定义传送使用。 */
+    private BlockPos buildPortal(ServerLevel level, Vec3 point) {
+        BlockPos anchor = new BlockPos((int) Math.floor(point.x), originY + 1, (int) Math.floor(point.z));
+        for (int dx = -1; dx <= 2; dx++) {
+            for (int dy = -1; dy <= 3; dy++) {
+                boolean frame = dx == -1 || dx == 2 || dy == -1 || dy == 3;
+                if (frame) {
+                    level.setBlockAndUpdate(anchor.offset(dx, dy, 0), Blocks.OBSIDIAN.defaultBlockState());
+                }
+            }
+        }
+        for (int dx = 0; dx <= 1; dx++) {
+            for (int dy = 0; dy <= 2; dy++) {
+                level.setBlockAndUpdate(anchor.offset(dx, dy, 0), Blocks.NETHER_PORTAL.defaultBlockState());
+            }
+        }
+        return anchor;
+    }
+
+    private void removePortal(ServerLevel level, BlockPos anchor) {
+        if (anchor == null) {
+            return;
+        }
+        for (int dx = -1; dx <= 2; dx++) {
+            for (int dy = -1; dy <= 3; dy++) {
+                BlockPos pos = anchor.offset(dx, dy, 0);
+                level.setBlockAndUpdate(pos, dy == -1 ? currentFloorState : Blocks.AIR.defaultBlockState());
+            }
+        }
+    }
+
+    private boolean inPortalColumn(BlockPos pos, BlockPos anchor) {
+        return pos.getZ() == anchor.getZ()
+                && pos.getX() >= anchor.getX() && pos.getX() <= anchor.getX() + 1
+                && pos.getY() >= anchor.getY() && pos.getY() <= anchor.getY() + 2;
     }
 
     private void buildRoom(ServerLevel level, DungeonCatalog.RoomTemplate template, int x0, int z0) {
@@ -451,9 +490,10 @@ final class DungeonSession {
         ServerLevel level = server.getLevel(DungeonManager.RIFT_DIMENSION);
         DungeonCatalog.FloorDef floor = definition.floors().get(floorIndex);
         if (level != null) {
-            exitMarker = marker(originX, originZ, exitPoint, null, level);
+            exitMarker = buildPortal(level, exitPoint);
+            level.playSound(null, exitMarker, SoundEvents.PORTAL_TRIGGER, SoundSource.BLOCKS, 1.0f, 1.15f);
             if (floor.branch() && branchPortalPoint != null) {
-                branchMarker = marker(originX, originZ, branchPortalPoint, null, level);
+                branchMarker = buildPortal(level, branchPortalPoint);
             }
         }
         if (floor.branch() && branchPortalPoint != null) {
@@ -489,9 +529,9 @@ final class DungeonSession {
         if (!floorCleared) {
             return;
         }
-        if (pos.equals(exitMarker)) {
+        if (pos.equals(exitMarker) || (exitMarker != null && inPortalColumn(pos, exitMarker))) {
             advanceFloor(server);
-        } else if (pos.equals(branchMarker)) {
+        } else if (pos.equals(branchMarker) || (branchMarker != null && inPortalColumn(pos, branchMarker))) {
             enterBranch(server);
         }
     }
@@ -518,10 +558,7 @@ final class DungeonSession {
         branchUsedFloor = floorIndex;
         ServerLevel level = server.getLevel(DungeonManager.RIFT_DIMENSION);
         if (level != null && branchMarker != null) {
-            DungeonCatalog.RoomTemplate mainTemplate = DungeonCatalog.room(definition.floors().get(floorIndex).rooms().get(0));
-            BlockState restore = mainTemplate == null ? Blocks.STONE_BRICKS.defaultBlockState()
-                    : state(mainTemplate.floorBlock(), Blocks.STONE_BRICKS.defaultBlockState());
-            level.setBlockAndUpdate(branchMarker, restore);
+            removePortal(level, branchMarker);
         }
         branchMarker = null;
         loadFloor(server, floorIndex, true);
@@ -674,7 +711,8 @@ final class DungeonSession {
         }
         ServerLevel level = server.getLevel(DungeonManager.RIFT_DIMENSION);
         if (level != null && exitPoint != null) {
-            exitMarker = marker(originX, originZ, exitPoint, null, level);
+            exitMarker = buildPortal(level, exitPoint);
+            level.playSound(null, exitMarker, SoundEvents.PORTAL_TRIGGER, SoundSource.BLOCKS, 1.0f, 1.15f);
             bossExitDeadlineTick = level.getGameTime() + 1200;
             lastBossCountdownSecond = -1;
         }
@@ -788,13 +826,13 @@ final class DungeonSession {
             return;
         }
         if (exitPoint != null && (exitMarker == null
-                || !level.getBlockState(exitMarker).is(Blocks.LODESTONE))) {
-            exitMarker = marker(originX, originZ, exitPoint, null, level);
+                || !level.getBlockState(exitMarker).is(Blocks.NETHER_PORTAL))) {
+            exitMarker = buildPortal(level, exitPoint);
         }
         if (floor.branch() && branchPortalPoint != null && branchUsedFloor != floorIndex
                 && (branchMarker == null
-                || !level.getBlockState(branchMarker).is(Blocks.LODESTONE))) {
-            branchMarker = marker(originX, originZ, branchPortalPoint, null, level);
+                || !level.getBlockState(branchMarker).is(Blocks.NETHER_PORTAL))) {
+            branchMarker = buildPortal(level, branchPortalPoint);
         }
     }
 
@@ -807,8 +845,9 @@ final class DungeonSession {
                 continue;
             }
             Vec3 pos = player.position();
-            boolean nearExit = !branchRoom && exitMarker != null && nearMarker(pos, exitMarker);
-            boolean nearBranch = !branchRoom && branchMarker != null && nearMarker(pos, branchMarker);
+            BlockPos playerBlock = player.blockPosition();
+            boolean nearExit = !branchRoom && exitMarker != null && inPortalColumn(playerBlock, exitMarker);
+            boolean nearBranch = !branchRoom && branchMarker != null && inPortalColumn(playerBlock, branchMarker);
             boolean nearAccept = branchRoom && branchAcceptMarker != null && nearMarker(pos, branchAcceptMarker);
             boolean nearLeave = branchRoom && branchLeaveMarker != null && nearMarker(pos, branchLeaveMarker);
             if (!(nearExit || nearBranch || nearAccept || nearLeave)) {
