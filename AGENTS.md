@@ -14,7 +14,7 @@
 |---|---|---|---|
 | 1 | 本文件 | 入口、命令、地图、红线 | 每次任务开始 |
 | 2 | [docs/README.md](docs/README.md) | 全部文档的目录与用途 | 找资料 |
-| 3 | [docs/design.md](docs/design.md) | 机制设计（编号 D1–D7，稳定引用） | 实现/修改机制前 |
+| 3 | [docs/design.md](docs/design.md) | 机制设计（编号 D1–D13，稳定引用） | 实现/修改机制前 |
 | 4 | [docs/conventions.md](docs/conventions.md) | 代码、命名、数据、提交、确认节点 | 写代码/资源前 |
 | 5 | [docs/roadmap.md](docs/roadmap.md) | 里程碑、任务分解、验收标准 | 选题/判断优先级 |
 | — | [docs/decisions.md](docs/decisions.md) | 人工裁决记录（只读） | 遇到「为什么选 A」 |

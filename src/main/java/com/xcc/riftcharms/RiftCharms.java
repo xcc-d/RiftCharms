@@ -51,6 +51,7 @@ public class RiftCharms {
         ITEMS.register(modBus);
         CREATIVE_TABS.register(modBus);
         modBus.addListener(this::addCreativeTabContents);
+        com.xcc.riftcharms.tag.TagRuleSync.register();
         net.minecraftforge.fml.ModLoadingContext.get()
                 .registerConfig(ModConfig.Type.COMMON, RiftCharmsConfig.SPEC);
 

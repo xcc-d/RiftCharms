@@ -1,0 +1,28 @@
+{
+  "thresholds": {
+    "2": [
+      {
+        "type": "attribute",
+        "attribute": "minecraft:generic.attack_damage",
+        "amount": 0.05,
+        "operation": "multiply_base"
+      }
+    ],
+    "4": [
+      {
+        "type": "condition",
+        "trigger": "on_damaged",
+        "duration_ticks": 60,
+        "attribute": "minecraft:generic.attack_speed",
+        "amount": 0.15,
+        "operation": "multiply_base"
+      }
+    ],
+    "6": [
+      {
+        "type": "rule",
+        "rule": "disable_shield"
+      }
+    ]
+  }
+}
