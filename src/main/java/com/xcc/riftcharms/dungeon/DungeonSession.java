@@ -72,6 +72,7 @@ final class DungeonSession {
     final Map<UUID, Integer> deaths = new HashMap<>();
     final Map<UUID, Integer> portalHold = new HashMap<>();
     private final Map<UUID, DownedState> downed = new LinkedHashMap<>();
+    private final Map<UUID, ReviveChannel> reviveChannels = new HashMap<>();
     private final Set<UUID> mobUuids = new LinkedHashSet<>();
     private final Set<UUID> bossPlayers = new LinkedHashSet<>();
     private final int originX;
@@ -107,11 +108,10 @@ final class DungeonSession {
     private final java.util.Random random = new java.util.Random();
 
     private record DownedState(GameType originalGameMode, boolean wasInvulnerable, Vec3 position,
-                               float yaw, float pitch, long reviveTick, UUID lastSource, int reviveProgress) {
-        DownedState withProgress(int progress) {
-            return new DownedState(originalGameMode, wasInvulnerable, position, yaw, pitch, reviveTick,
-                    lastSource, progress);
-        }
+                               float yaw, float pitch) {
+    }
+
+    private record ReviveChannel(UUID helperId, int ticks, Vec3 lastPos) {
     }
 
     DungeonSession(DungeonCatalog.DungeonDef definition, String difficultyName,
@@ -651,7 +651,8 @@ final class DungeonSession {
                 continue;
             }
             double chance = entry.chance() * difficulty.lootMultiplier();
-            chance *= 1.0 + 0.1 * luck;
+            // 幸运提高概率掉落；缺共鸣饰品（未佩戴且其标签计数低于下一档阈值）额外放大，且继续受难度与幸运影响
+            chance *= 1.0 + 0.1 * Math.max(0.0, luck);
             if (hasMissingResonance(player, item)) {
                 chance *= 1.5;
             }
@@ -664,9 +665,9 @@ final class DungeonSession {
         return loot;
     }
 
-    /** 幸运补缺：饰品任一 riftcharms:tag_* 标签当前共鸣计数低于该标签下一档阈值。 */
+    /** 幸运补缺：饰品未佩戴，且其任一 riftcharms:tag_* 标签当前共鸣计数低于该标签下一档阈值。 */
     private boolean hasMissingResonance(ServerPlayer player, Item item) {
-        if (!(item instanceof CharmItem)) {
+        if (!(item instanceof CharmItem) || isCharmEquipped(player, item)) {
             return false;
         }
         Map<TagKey<Item>, Integer> counts = TagTracker.getCounts(player);
@@ -687,6 +688,24 @@ final class DungeonSession {
                 }
             }
             if (next != Integer.MAX_VALUE) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private boolean isCharmEquipped(ServerPlayer player, Item item) {
+        var inventory = top.theillusivec4.curios.api.CuriosApi.getCuriosInventory(player).resolve().orElse(null);
+        if (inventory == null) {
+            return false;
+        }
+        var handler = inventory.getStacksHandler(com.xcc.riftcharms.curio.CharmSlots.RIFT_CHARM).orElse(null);
+        if (handler == null) {
+            return false;
+        }
+        var stacks = handler.getStacks();
+        for (int i = 0; i < stacks.getSlots(); i++) {
+            if (stacks.getStackInSlot(i).is(item)) {
                 return true;
             }
         }
@@ -902,10 +921,9 @@ final class DungeonSession {
             return;
         }
         deaths.merge(player.getUUID(), 1, Integer::sum);
-        ServerLevel level = server.getLevel(DungeonManager.RIFT_DIMENSION);
-        long now = level == null ? 0 : level.getGameTime();
         downed.put(player.getUUID(), new DownedState(player.gameMode.getGameModeForPlayer(),
-                player.isInvulnerable(), player.position(), player.getYRot(), player.getXRot(), now + 160, null, 0));
+                player.isInvulnerable(), player.position(), player.getYRot(), player.getXRot()));
+        reviveChannels.remove(player.getUUID());
         player.setInvulnerable(true);
         player.setHealth(1.0f);
         player.setGameMode(GameType.SPECTATOR);
@@ -914,12 +932,13 @@ final class DungeonSession {
             finish(server, false, true);
             return;
         }
-        player.displayClientMessage(Component.translatable("message.riftcharms.dungeon.downed", 8), false);
+        player.displayClientMessage(Component.translatable("message.riftcharms.dungeon.downed"), false);
         broadcast(Component.translatable("message.riftcharms.dungeon.member_downed", player.getDisplayName()));
     }
 
     private void tickDowned(MinecraftServer server, long now) {
         if (downed.isEmpty()) {
+            reviveChannels.clear();
             return;
         }
         boolean changed = false;
@@ -928,34 +947,40 @@ final class DungeonSession {
             ServerPlayer player = server.getPlayerList().getPlayer(id);
             if (player == null) {
                 downed.remove(id);
+                reviveChannels.remove(id);
                 members.remove(id);
                 changed = true;
                 continue;
             }
-            boolean roomClear = floorCleared;
-            if (roomClear || now >= state.reviveTick()) {
+            if (floorCleared) {
+                reviveChannels.remove(id);
                 revivePlayer(server, player);
                 changed = true;
                 continue;
             }
-            // 队友靠近 2 秒（40 tick）提前复活
-            boolean teammateNear = false;
-            for (ServerPlayer other : aliveMembers(server)) {
-                if (other != player && other.distanceToSqr(state.position()) <= 9.0) {
-                    teammateNear = true;
-                    break;
-                }
+            // 队友靠近 3 格并按住潜行且不移动，交互读条满 8 秒（160 tick）救起；不交互则等待清房
+            ServerPlayer helper = findReviveHelper(server, player, state);
+            if (helper == null) {
+                reviveChannels.remove(id);
+                continue;
             }
-            if (teammateNear) {
-                int progress = state.reviveProgress() + 1;
-                if (progress >= 40) {
-                    revivePlayer(server, player);
-                    changed = true;
-                } else {
-                    downed.put(id, state.withProgress(progress));
-                }
-            } else if (state.reviveProgress() != 0) {
-                downed.put(id, state.withProgress(0));
+            ReviveChannel channel = reviveChannels.get(id);
+            boolean sameHelper = channel != null && channel.helperId().equals(helper.getUUID())
+                    && helper.position().distanceToSqr(channel.lastPos()) <= 0.0025;
+            int ticks = sameHelper ? channel.ticks() + 1 : 1;
+            if (ticks >= 160) {
+                reviveChannels.remove(id);
+                revivePlayer(server, player);
+                changed = true;
+                continue;
+            }
+            reviveChannels.put(id, new ReviveChannel(helper.getUUID(), ticks, helper.position()));
+            if (ticks == 1 || ticks % 10 == 0) {
+                int percent = ticks * 100 / 160;
+                Component progress = Component.translatable("message.riftcharms.dungeon.revive_progress",
+                        player.getDisplayName(), percent);
+                helper.displayClientMessage(progress, true);
+                player.displayClientMessage(progress, true);
             }
         }
         if (changed && !finished && aliveMembers(server).isEmpty() && !downed.isEmpty()) {
@@ -963,8 +988,32 @@ final class DungeonSession {
         }
     }
 
+    private ServerPlayer findReviveHelper(MinecraftServer server, ServerPlayer downedPlayer, DownedState state) {
+        ServerLevel rift = server.getLevel(DungeonManager.RIFT_DIMENSION);
+        if (rift == null) {
+            return null;
+        }
+        ServerPlayer best = null;
+        double bestDistance = Double.MAX_VALUE;
+        for (ServerPlayer other : aliveMembers(server)) {
+            if (other.getUUID().equals(downedPlayer.getUUID()) || other.level() != rift) {
+                continue;
+            }
+            if (!other.isCrouching() || other.isSpectator()) {
+                continue;
+            }
+            double distance = other.distanceToSqr(state.position());
+            if (distance <= 9.0 && distance < bestDistance) {
+                best = other;
+                bestDistance = distance;
+            }
+        }
+        return best;
+    }
+
     private void revivePlayer(MinecraftServer server, ServerPlayer player) {
         DownedState state = downed.remove(player.getUUID());
+        reviveChannels.remove(player.getUUID());
         if (state == null) {
             return;
         }
@@ -987,6 +1036,7 @@ final class DungeonSession {
                 revivePlayer(server, player);
             }
         }
+        reviveChannels.clear();
     }
 
     // --------------------------------------------------------------------- 结算与退出

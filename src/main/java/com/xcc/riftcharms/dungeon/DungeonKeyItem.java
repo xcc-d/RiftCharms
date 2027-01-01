@@ -24,10 +24,8 @@ public class DungeonKeyItem extends Item {
     public InteractionResultHolder<ItemStack> use(Level level, Player player, InteractionHand hand) {
         ItemStack stack = player.getItemInHand(hand);
         if (player instanceof ServerPlayer serverPlayer) {
-            if (DungeonManager.isInDungeon(serverPlayer)) {
-                serverPlayer.displayClientMessage(Component.translatable("message.riftcharms.dungeon.already_in"), true);
-            } else {
-                DungeonNetwork.openEntryScreen(serverPlayer);
+            if (serverPlayer.getServer() != null) {
+                DungeonManager.beginKeyUse(serverPlayer.getServer(), serverPlayer);
             }
         }
         return InteractionResultHolder.sidedSuccess(stack, level.isClientSide());

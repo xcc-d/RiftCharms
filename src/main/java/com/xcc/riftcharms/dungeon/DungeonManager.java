@@ -29,9 +29,32 @@ public final class DungeonManager {
     public static final double PARTY_RADIUS = 16.0;
 
     private static final Map<UUID, DungeonSession> BY_PLAYER = new LinkedHashMap<>();
+    private static final Map<UUID, InviteSession> INVITES_BY_LEADER = new LinkedHashMap<>();
     private static final java.util.Random RANDOM = new java.util.Random();
+    private static final long INVITE_TIMEOUT_MS = 15_000L;
     private static int nextArena = 0;
     private static MinecraftServer lastServer;
+
+    private enum InviteStatus {
+        PENDING, READY, DECLINED, EXPIRED
+    }
+
+    private static final class InviteSession {
+        final UUID leaderId;
+        final String leaderName;
+        final String dungeonId;
+        final Map<UUID, InviteStatus> statuses = new LinkedHashMap<>();
+        final long expireAtMs;
+        int lastSecondsLeft = -1;
+        boolean dirty = true;
+
+        InviteSession(UUID leaderId, String leaderName, String dungeonId, long expireAtMs) {
+            this.leaderId = leaderId;
+            this.leaderName = leaderName;
+            this.dungeonId = dungeonId;
+            this.expireAtMs = expireAtMs;
+        }
+    }
 
     private DungeonManager() {
     }
@@ -78,6 +101,237 @@ public final class DungeonManager {
 
     public static boolean startDungeonDebug(MinecraftServer server, ServerPlayer leader, String difficultyName) {
         return startDungeon(server, leader, difficultyName, List.of(), false);
+    }
+
+    /** 右键裂隙钥匙：附近没人直接开始；附近有人则发起邀请，由发起者确认后开始。 */
+    public static void beginKeyUse(MinecraftServer server, ServerPlayer leader) {
+        lastServer = server;
+        if (isInDungeon(leader)) {
+            leader.displayClientMessage(Component.translatable("message.riftcharms.dungeon.already_in"), true);
+            return;
+        }
+        DungeonCatalog.DungeonDef definition = DungeonCatalog.dungeon(DEFAULT_DUNGEON);
+        if (definition == null) {
+            leader.displayClientMessage(Component.translatable("message.riftcharms.dungeon.data_missing"), false);
+            return;
+        }
+        if (!hasKey(leader)) {
+            leader.displayClientMessage(Component.translatable("message.riftcharms.dungeon.key_missing"), true);
+            return;
+        }
+        InviteSession existing = INVITES_BY_LEADER.get(leader.getUUID());
+        if (existing != null) {
+            sendLobby(server, existing);
+            return;
+        }
+        detachFromInvite(server, leader.getUUID());
+        List<ServerPlayer> nearby = new ArrayList<>();
+        for (ServerPlayer candidate : server.getPlayerList().getPlayers()) {
+            if (candidate.getUUID().equals(leader.getUUID()) || candidate.level() != leader.level()) {
+                continue;
+            }
+            if (isInDungeon(candidate) || isInAnyInvite(candidate.getUUID())) {
+                continue;
+            }
+            if (candidate.distanceToSqr(leader) <= PARTY_RADIUS * PARTY_RADIUS) {
+                nearby.add(candidate);
+            }
+        }
+        nearby.sort(java.util.Comparator.comparingDouble(p -> p.distanceToSqr(leader)));
+        if (nearby.isEmpty()) {
+            startDungeon(server, leader, "normal", List.of(), true);
+            return;
+        }
+        InviteSession invite = new InviteSession(leader.getUUID(), leader.getDisplayName().getString(),
+                definition.id().toString(), System.currentTimeMillis() + INVITE_TIMEOUT_MS);
+        int maxInvites = MAX_PARTY_SIZE - 1;
+        for (int i = 0; i < nearby.size() && i < maxInvites; i++) {
+            invite.statuses.put(nearby.get(i).getUUID(), InviteStatus.PENDING);
+        }
+        INVITES_BY_LEADER.put(leader.getUUID(), invite);
+        sendLobby(server, invite);
+        int seconds = secondsLeft(invite);
+        for (UUID inviteeId : invite.statuses.keySet()) {
+            ServerPlayer invitee = server.getPlayerList().getPlayer(inviteeId);
+            if (invitee != null) {
+                DungeonNetwork.sendInvitePrompt(invitee, leader.getDisplayName().getString(),
+                        invite.dungeonId, seconds, "pending");
+            }
+        }
+        leader.displayClientMessage(Component.translatable("message.riftcharms.dungeon.invite_sent",
+                invite.statuses.size()), false);
+    }
+
+    /** 发起者在队伍界面点击开始：只带已准备的玩家（没有也已可单人开始），此时才消耗钥匙。 */
+    public static boolean startParty(MinecraftServer server, ServerPlayer leader, String difficultyName) {
+        lastServer = server;
+        InviteSession invite = INVITES_BY_LEADER.get(leader.getUUID());
+        if (invite == null) {
+            return startDungeon(server, leader, difficultyName, List.of(), true);
+        }
+        List<UUID> ready = new ArrayList<>();
+        for (Map.Entry<UUID, InviteStatus> entry : invite.statuses.entrySet()) {
+            if (entry.getValue() == InviteStatus.READY) {
+                ServerPlayer candidate = server.getPlayerList().getPlayer(entry.getKey());
+                if (candidate != null && !isInDungeon(candidate) && candidate.level() == leader.level()
+                        && candidate.distanceToSqr(leader) <= PARTY_RADIUS * PARTY_RADIUS) {
+                    ready.add(entry.getKey());
+                }
+            }
+        }
+        if (!startDungeon(server, leader, difficultyName, ready, true)) {
+            return false;
+        }
+        INVITES_BY_LEADER.remove(leader.getUUID());
+        int seconds = secondsLeft(invite);
+        for (UUID inviteeId : invite.statuses.keySet()) {
+            ServerPlayer invitee = server.getPlayerList().getPlayer(inviteeId);
+            if (invitee != null) {
+                String status = ready.contains(inviteeId) ? "started" : "cancelled";
+                DungeonNetwork.sendInvitePrompt(invitee, invite.leaderName, invite.dungeonId, seconds, status);
+            }
+        }
+        return true;
+    }
+
+    public static void handleInviteResponse(MinecraftServer server, ServerPlayer invitee, boolean ready) {
+        lastServer = server;
+        for (InviteSession invite : INVITES_BY_LEADER.values()) {
+            InviteStatus current = invite.statuses.get(invitee.getUUID());
+            if (current == null || current == InviteStatus.EXPIRED) {
+                continue;
+            }
+            invite.statuses.put(invitee.getUUID(), ready ? InviteStatus.READY : InviteStatus.DECLINED);
+            invite.dirty = true;
+            DungeonNetwork.sendInvitePrompt(invitee, invite.leaderName, invite.dungeonId,
+                    secondsLeft(invite), ready ? "ready" : "declined");
+            sendLobby(server, invite);
+            return;
+        }
+    }
+
+    public static void cancelParty(MinecraftServer server, ServerPlayer leader) {
+        lastServer = server;
+        if (leader == null) {
+            return;
+        }
+        InviteSession invite = INVITES_BY_LEADER.remove(leader.getUUID());
+        if (invite == null) {
+            return;
+        }
+        int seconds = secondsLeft(invite);
+        for (UUID inviteeId : invite.statuses.keySet()) {
+            ServerPlayer invitee = server.getPlayerList().getPlayer(inviteeId);
+            if (invitee != null) {
+                DungeonNetwork.sendInvitePrompt(invitee, invite.leaderName, invite.dungeonId, seconds, "cancelled");
+            }
+        }
+    }
+
+    private static void detachFromInvite(MinecraftServer server, UUID playerId) {
+        for (InviteSession invite : new ArrayList<>(INVITES_BY_LEADER.values())) {
+            if (invite.statuses.remove(playerId) != null) {
+                invite.dirty = true;
+                sendLobby(server, invite);
+            }
+        }
+    }
+
+    private static boolean isInAnyInvite(UUID playerId) {
+        if (INVITES_BY_LEADER.containsKey(playerId)) {
+            return true;
+        }
+        for (InviteSession invite : INVITES_BY_LEADER.values()) {
+            if (invite.statuses.containsKey(playerId)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static int secondsLeft(InviteSession invite) {
+        long remain = invite.expireAtMs - System.currentTimeMillis();
+        return (int) Math.max(0L, (remain + 999L) / 1000L);
+    }
+
+    private static void sendLobby(MinecraftServer server, InviteSession invite) {
+        ServerPlayer leader = server.getPlayerList().getPlayer(invite.leaderId);
+        if (leader == null) {
+            return;
+        }
+        DungeonCatalog.DungeonDef definition = DungeonCatalog.dungeon(DEFAULT_DUNGEON);
+        if (definition == null) {
+            return;
+        }
+        List<String> difficulties = new ArrayList<>(definition.difficulties().keySet());
+        difficulties.sort(String::compareTo);
+        List<DungeonNetwork.MemberLine> lines = new ArrayList<>();
+        lines.add(new DungeonNetwork.MemberLine(leader.getDisplayName().getString(), "leader"));
+        for (Map.Entry<UUID, InviteStatus> entry : invite.statuses.entrySet()) {
+            ServerPlayer member = server.getPlayerList().getPlayer(entry.getKey());
+            if (member == null) {
+                continue;
+            }
+            lines.add(new DungeonNetwork.MemberLine(member.getDisplayName().getString(),
+                    entry.getValue().name().toLowerCase()));
+        }
+        DungeonNetwork.sendPartyLobby(leader, invite.dungeonId, definition.recommendedLevel(), difficulties,
+                secondsLeft(invite), lines);
+        invite.dirty = false;
+        invite.lastSecondsLeft = secondsLeft(invite);
+    }
+
+    private static void tickInvites(MinecraftServer server) {
+        if (INVITES_BY_LEADER.isEmpty()) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        for (InviteSession invite : new ArrayList<>(INVITES_BY_LEADER.values())) {
+            ServerPlayer leader = server.getPlayerList().getPlayer(invite.leaderId);
+            if (leader == null) {
+                INVITES_BY_LEADER.remove(invite.leaderId);
+                int seconds = secondsLeft(invite);
+                for (UUID inviteeId : invite.statuses.keySet()) {
+                    ServerPlayer invitee = server.getPlayerList().getPlayer(inviteeId);
+                    if (invitee != null) {
+                        DungeonNetwork.sendInvitePrompt(invitee, invite.leaderName, invite.dungeonId, seconds,
+                                "cancelled");
+                    }
+                }
+                continue;
+            }
+            boolean changed = false;
+            for (Map.Entry<UUID, InviteStatus> entry : new ArrayList<>(invite.statuses.entrySet())) {
+                ServerPlayer invitee = server.getPlayerList().getPlayer(entry.getKey());
+                if (invitee == null) {
+                    invite.statuses.remove(entry.getKey());
+                    changed = true;
+                    continue;
+                }
+                if (entry.getValue() == InviteStatus.PENDING && now >= invite.expireAtMs) {
+                    entry.setValue(InviteStatus.EXPIRED);
+                    changed = true;
+                    DungeonNetwork.sendInvitePrompt(invitee, leader.getDisplayName().getString(),
+                            invite.dungeonId, 0, "expired");
+                }
+            }
+            int seconds = secondsLeft(invite);
+            if (changed) {
+                invite.dirty = true;
+            }
+            if (invite.dirty || seconds != invite.lastSecondsLeft) {
+                sendLobby(server, invite);
+            }
+        }
+    }
+
+    private static boolean hasKey(ServerPlayer player) {
+        for (int i = 0; i < player.getInventory().getContainerSize(); i++) {
+            if (player.getInventory().getItem(i).is(ModDungeonItems.RIFT_KEY.get())) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean startDungeon(MinecraftServer server, ServerPlayer leader, String difficultyName,
@@ -157,6 +411,7 @@ public final class DungeonManager {
 
     public static void tick(MinecraftServer server) {
         lastServer = server;
+        tickInvites(server);
         if (BY_PLAYER.isEmpty()) {
             return;
         }
@@ -211,6 +466,11 @@ public final class DungeonManager {
 
     public static void onLogout(MinecraftServer server, ServerPlayer player) {
         lastServer = server;
+        InviteSession invite = INVITES_BY_LEADER.get(player.getUUID());
+        if (invite != null) {
+            cancelParty(server, player);
+        }
+        detachFromInvite(server, player.getUUID());
         DungeonSession session = sessionOf(player.getUUID());
         if (session != null) {
             session.onLogout(server, player);

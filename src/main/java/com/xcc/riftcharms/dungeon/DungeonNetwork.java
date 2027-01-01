@@ -4,12 +4,11 @@ import com.xcc.riftcharms.RiftCharms;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
-import java.util.UUID;
 import java.util.function.Supplier;
+import net.minecraft.core.registries.BuiltInRegistries;
 import net.minecraft.network.FriendlyByteBuf;
 import net.minecraft.network.chat.Component;
 import net.minecraft.resources.ResourceLocation;
-import net.minecraft.server.MinecraftServer;
 import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.item.ItemStack;
 import net.minecraftforge.api.distmarker.Dist;
@@ -20,10 +19,10 @@ import net.minecraftforge.network.NetworkRegistry;
 import net.minecraftforge.network.PacketDistributor;
 import net.minecraftforge.network.simple.SimpleChannel;
 
-/** 副本入场、战利品结算与放弃等网络消息。 */
+/** 副本组队邀请、入场、战利品结算与放弃等网络消息（协议版本 2）。 */
 public final class DungeonNetwork {
 
-    private static final String PROTOCOL_VERSION = "1";
+    private static final String PROTOCOL_VERSION = "2";
     private static final SimpleChannel CHANNEL = NetworkRegistry.newSimpleChannel(
             new ResourceLocation(RiftCharms.MODID, "dungeon"),
             () -> PROTOCOL_VERSION, PROTOCOL_VERSION::equals, PROTOCOL_VERSION::equals);
@@ -34,7 +33,11 @@ public final class DungeonNetwork {
     public record LootLine(String itemId, int count) {
     }
 
-    public record OpenEntryMessage(String dungeonId, int recommendedLevel, List<String> difficulties) {
+    public record MemberLine(String name, String status) {
+    }
+
+    public record PartyLobbyMessage(String dungeonId, int recommendedLevel, List<String> difficulties,
+                                    int secondsLeft, List<MemberLine> members) {
         public void encode(FriendlyByteBuf buffer) {
             buffer.writeUtf(dungeonId);
             buffer.writeVarInt(recommendedLevel);
@@ -42,9 +45,15 @@ public final class DungeonNetwork {
             for (String difficulty : difficulties) {
                 buffer.writeUtf(difficulty);
             }
+            buffer.writeVarInt(secondsLeft);
+            buffer.writeVarInt(members.size());
+            for (MemberLine line : members) {
+                buffer.writeUtf(line.name());
+                buffer.writeUtf(line.status());
+            }
         }
 
-        public static OpenEntryMessage decode(FriendlyByteBuf buffer) {
+        public static PartyLobbyMessage decode(FriendlyByteBuf buffer) {
             String dungeonId = buffer.readUtf();
             int recommended = buffer.readVarInt();
             int count = buffer.readVarInt();
@@ -52,44 +61,41 @@ public final class DungeonNetwork {
             for (int i = 0; i < count; i++) {
                 difficulties.add(buffer.readUtf());
             }
-            return new OpenEntryMessage(dungeonId, recommended, List.copyOf(difficulties));
+            int secondsLeft = buffer.readVarInt();
+            int memberCount = buffer.readVarInt();
+            List<MemberLine> members = new ArrayList<>(memberCount);
+            for (int i = 0; i < memberCount; i++) {
+                members.add(new MemberLine(buffer.readUtf(), buffer.readUtf()));
+            }
+            return new PartyLobbyMessage(dungeonId, recommended, List.copyOf(difficulties), secondsLeft,
+                    List.copyOf(members));
         }
 
-        public static void handle(OpenEntryMessage message, Supplier<NetworkEvent.Context> contextSupplier) {
+        public static void handle(PartyLobbyMessage message, Supplier<NetworkEvent.Context> contextSupplier) {
             NetworkEvent.Context context = contextSupplier.get();
             context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
-                    () -> () -> com.xcc.riftcharms.client.DungeonClientHooks.openEntry(
-                            message.dungeonId(), message.recommendedLevel(), message.difficulties())));
+                    () -> () -> com.xcc.riftcharms.client.DungeonClientHooks.openPartyLobby(
+                            message.dungeonId(), message.recommendedLevel(), message.difficulties(),
+                            message.secondsLeft(), message.members())));
             context.setPacketHandled(true);
         }
     }
 
-    public record EnterDungeonMessage(String difficulty, List<UUID> members) {
+    public record EnterDungeonMessage(String difficulty) {
         public void encode(FriendlyByteBuf buffer) {
             buffer.writeUtf(difficulty);
-            buffer.writeVarInt(members.size());
-            for (UUID member : members) {
-                buffer.writeUUID(member);
-            }
         }
 
         public static EnterDungeonMessage decode(FriendlyByteBuf buffer) {
-            String difficulty = buffer.readUtf();
-            int count = buffer.readVarInt();
-            List<UUID> members = new ArrayList<>(count);
-            for (int i = 0; i < count; i++) {
-                members.add(buffer.readUUID());
-            }
-            return new EnterDungeonMessage(difficulty, List.copyOf(members));
+            return new EnterDungeonMessage(buffer.readUtf());
         }
 
         public static void handle(EnterDungeonMessage message, Supplier<NetworkEvent.Context> contextSupplier) {
             NetworkEvent.Context context = contextSupplier.get();
             context.enqueueWork(() -> {
                 ServerPlayer player = context.getSender();
-                MinecraftServer server = player == null ? null : player.getServer();
-                if (player != null && server != null) {
-                    DungeonManager.startDungeon(server, player, message.difficulty(), message.members());
+                if (player != null && player.getServer() != null) {
+                    DungeonManager.startParty(player.getServer(), player, message.difficulty());
                 }
             });
             context.setPacketHandled(true);
@@ -142,9 +148,72 @@ public final class DungeonNetwork {
         }
     }
 
+    public record InvitePromptMessage(String inviterName, String dungeonId, int secondsLeft, String status) {
+        public void encode(FriendlyByteBuf buffer) {
+            buffer.writeUtf(inviterName);
+            buffer.writeUtf(dungeonId);
+            buffer.writeVarInt(secondsLeft);
+            buffer.writeUtf(status);
+        }
+
+        public static InvitePromptMessage decode(FriendlyByteBuf buffer) {
+            return new InvitePromptMessage(buffer.readUtf(), buffer.readUtf(), buffer.readVarInt(),
+                    buffer.readUtf());
+        }
+
+        public static void handle(InvitePromptMessage message, Supplier<NetworkEvent.Context> contextSupplier) {
+            NetworkEvent.Context context = contextSupplier.get();
+            context.enqueueWork(() -> DistExecutor.unsafeRunWhenOn(Dist.CLIENT,
+                    () -> () -> com.xcc.riftcharms.client.DungeonClientHooks.handleInvitePrompt(
+                            message.inviterName(), message.dungeonId(), message.secondsLeft(), message.status())));
+            context.setPacketHandled(true);
+        }
+    }
+
+    public record InviteResponseMessage(boolean ready) {
+        public void encode(FriendlyByteBuf buffer) {
+            buffer.writeBoolean(ready);
+        }
+
+        public static InviteResponseMessage decode(FriendlyByteBuf buffer) {
+            return new InviteResponseMessage(buffer.readBoolean());
+        }
+
+        public static void handle(InviteResponseMessage message, Supplier<NetworkEvent.Context> contextSupplier) {
+            NetworkEvent.Context context = contextSupplier.get();
+            context.enqueueWork(() -> {
+                ServerPlayer player = context.getSender();
+                if (player != null && player.getServer() != null) {
+                    DungeonManager.handleInviteResponse(player.getServer(), player, message.ready());
+                }
+            });
+            context.setPacketHandled(true);
+        }
+    }
+
+    public record CancelPartyMessage() {
+        public void encode(FriendlyByteBuf buffer) {
+        }
+
+        public static CancelPartyMessage decode(FriendlyByteBuf buffer) {
+            return new CancelPartyMessage();
+        }
+
+        public static void handle(CancelPartyMessage message, Supplier<NetworkEvent.Context> contextSupplier) {
+            NetworkEvent.Context context = contextSupplier.get();
+            context.enqueueWork(() -> {
+                ServerPlayer player = context.getSender();
+                if (player != null && player.getServer() != null) {
+                    DungeonManager.cancelParty(player.getServer(), player);
+                }
+            });
+            context.setPacketHandled(true);
+        }
+    }
+
     public static void register() {
-        CHANNEL.registerMessage(0, OpenEntryMessage.class, OpenEntryMessage::encode, OpenEntryMessage::decode,
-                OpenEntryMessage::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(0, PartyLobbyMessage.class, PartyLobbyMessage::encode, PartyLobbyMessage::decode,
+                PartyLobbyMessage::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         CHANNEL.registerMessage(1, EnterDungeonMessage.class, EnterDungeonMessage::encode,
                 EnterDungeonMessage::decode, EnterDungeonMessage::handle,
                 Optional.of(NetworkDirection.PLAY_TO_SERVER));
@@ -152,22 +221,38 @@ public final class DungeonNetwork {
                 LootResultMessage::handle, Optional.of(NetworkDirection.PLAY_TO_CLIENT));
         CHANNEL.registerMessage(3, AbandonMessage.class, AbandonMessage::encode, AbandonMessage::decode,
                 AbandonMessage::handle, Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(4, InvitePromptMessage.class, InvitePromptMessage::encode,
+                InvitePromptMessage::decode, InvitePromptMessage::handle,
+                Optional.of(NetworkDirection.PLAY_TO_CLIENT));
+        CHANNEL.registerMessage(5, InviteResponseMessage.class, InviteResponseMessage::encode,
+                InviteResponseMessage::decode, InviteResponseMessage::handle,
+                Optional.of(NetworkDirection.PLAY_TO_SERVER));
+        CHANNEL.registerMessage(6, CancelPartyMessage.class, CancelPartyMessage::encode, CancelPartyMessage::decode,
+                CancelPartyMessage::handle, Optional.of(NetworkDirection.PLAY_TO_SERVER));
     }
 
-    public static void openEntryScreen(ServerPlayer player) {
-        DungeonCatalog.DungeonDef definition = DungeonCatalog.dungeon(DungeonManager.DEFAULT_DUNGEON);
-        if (definition == null) {
-            player.displayClientMessage(Component.translatable("message.riftcharms.dungeon.data_missing"), false);
-            return;
-        }
-        List<String> difficulties = new ArrayList<>(definition.difficulties().keySet());
-        difficulties.sort(String::compareTo);
+    public static void sendPartyLobby(ServerPlayer player, String dungeonId, int recommendedLevel,
+                                      List<String> difficulties, int secondsLeft, List<MemberLine> members) {
+        CHANNEL.send(PacketDistributor.PLAYER.with(() -> player), new PartyLobbyMessage(dungeonId, recommendedLevel,
+                difficulties, secondsLeft, members));
+    }
+
+    public static void sendInvitePrompt(ServerPlayer player, String inviterName, String dungeonId,
+                                        int secondsLeft, String status) {
         CHANNEL.send(PacketDistributor.PLAYER.with(() -> player),
-                new OpenEntryMessage(definition.id().toString(), definition.recommendedLevel(), difficulties));
+                new InvitePromptMessage(inviterName, dungeonId, secondsLeft, status));
     }
 
-    public static void sendEnter(String difficulty, List<UUID> members) {
-        CHANNEL.sendToServer(new EnterDungeonMessage(difficulty, members));
+    public static void sendInviteResponse(boolean ready) {
+        CHANNEL.sendToServer(new InviteResponseMessage(ready));
+    }
+
+    public static void sendCancelParty() {
+        CHANNEL.sendToServer(new CancelPartyMessage());
+    }
+
+    public static void sendEnter(String difficulty) {
+        CHANNEL.sendToServer(new EnterDungeonMessage(difficulty));
     }
 
     public static void sendAbandon() {
@@ -180,7 +265,7 @@ public final class DungeonNetwork {
             if (stack.isEmpty()) {
                 continue;
             }
-            ResourceLocation id = net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(stack.getItem());
+            ResourceLocation id = BuiltInRegistries.ITEM.getKey(stack.getItem());
             lines.add(new LootLine(id.toString(), stack.getCount()));
         }
         if (!lines.isEmpty()) {
