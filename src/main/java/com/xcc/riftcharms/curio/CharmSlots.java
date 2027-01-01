@@ -5,11 +5,11 @@ package com.xcc.riftcharms.curio;
  */
 public final class CharmSlots {
 
-    /** Curios 槽位 id：7 个通用饰品栏。 */
+    /** Curios 槽位 id：通用裂隙饰品栏。 */
     public static final String RIFT_CHARM = "rift_charm";
 
-    /** 槽位数量：玩家最多装备 7 件饰品。 */
-    public static final int RIFT_CHARM_SIZE = 7;
+    /** 初始槽位数量：玩家初始可装备 4 件饰品（上限占位 7，后续由局外成长解锁，design D3.1）。 */
+    public static final int RIFT_CHARM_SIZE = 4;
 
     private CharmSlots() {
     }

@@ -10,7 +10,7 @@ import net.minecraftforge.common.data.ExistingFileHelper;
 import top.theillusivec4.curios.api.CuriosDataProvider;
 
 /**
- * Curios 数据生成：注册 7 个通用饰品栏（{@code rift_charm}）并挂到玩家（roadmap P0-T02、design D3.1）。
+ * Curios 数据生成：注册通用饰品栏（{@code rift_charm}，初始 4 个栏位）并挂到玩家（roadmap P0-T02、design D3.1）。
  *
  * <p>生成结果位于 {@code data/riftcharms/curios/}；槽位佩戴校验使用 {@code curios:tag}
  * 校验器，读取物品标签 {@code curios:rift_charm}。
