@@ -139,7 +139,13 @@ public final class DungeonManager {
         }
         nearby.sort(java.util.Comparator.comparingDouble(p -> p.distanceToSqr(leader)));
         if (nearby.isEmpty()) {
-            startDungeon(server, leader, "normal", List.of(), true);
+            // 附近无人：不邀请，直接打开难度选择界面，仍由玩家确认开始
+            List<String> difficulties = new ArrayList<>(definition.difficulties().keySet());
+            difficulties.sort(String::compareTo);
+            List<DungeonNetwork.MemberLine> lines = List.of(
+                    new DungeonNetwork.MemberLine(leader.getDisplayName().getString(), "leader"));
+            DungeonNetwork.sendPartyLobby(leader, definition.id().toString(), definition.recommendedLevel(),
+                    difficulties, 0, lines);
             return;
         }
         InviteSession invite = new InviteSession(leader.getUUID(), leader.getDisplayName().getString(),

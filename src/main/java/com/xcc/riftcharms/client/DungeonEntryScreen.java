@@ -107,8 +107,13 @@ public class DungeonEntryScreen extends Screen {
             x += w + 6;
         }
         y += 28;
-        graphics.drawString(this.font, Component.translatable("screen.riftcharms.dungeon_entry.timer",
-                secondsLeft), left, y, secondsLeft > 0 ? 0xFFD070 : 0x9A9A9A);
+        if (members.size() <= 1) {
+            graphics.drawString(this.font, Component.translatable("screen.riftcharms.dungeon_entry.solo"),
+                    left, y, 0xFFD070);
+        } else {
+            graphics.drawString(this.font, Component.translatable("screen.riftcharms.dungeon_entry.timer",
+                    secondsLeft), left, y, secondsLeft > 0 ? 0xFFD070 : 0x9A9A9A);
+        }
         y += 16;
         graphics.drawString(this.font, Component.translatable("screen.riftcharms.dungeon_entry.party",
                 members.size()), left, y, 0xFFFFFF);

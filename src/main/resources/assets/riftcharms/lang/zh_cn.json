@@ -218,6 +218,7 @@
 ,
   "message.riftcharms.dungeon.revive_progress": "%s 正在被救起… 保持潜行且不要移动（%s%%）",
   "screen.riftcharms.dungeon_entry.timer": "邀请倒计时：%s 秒（超时未准备视为拒绝，可直接开始）",
+  "screen.riftcharms.dungeon_entry.solo": "附近没有可邀请的玩家，选择难度后可单人开始",
   "screen.riftcharms.dungeon_entry.party": "队伍（%s 人）",
   "screen.riftcharms.dungeon_entry.status.leader": "发起者",
   "screen.riftcharms.dungeon_entry.status.ready": "已准备",

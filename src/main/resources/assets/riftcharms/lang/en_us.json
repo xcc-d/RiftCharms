@@ -218,6 +218,7 @@
 ,
   "message.riftcharms.dungeon.revive_progress": "Reviving %s... stay crouched and still (%s%%)",
   "screen.riftcharms.dungeon_entry.timer": "Invite timeout: %s s (no response counts as declined; leader may start anyway)",
+  "screen.riftcharms.dungeon_entry.solo": "No nearby players; choose a difficulty and start solo",
   "screen.riftcharms.dungeon_entry.party": "Party (%s)",
   "screen.riftcharms.dungeon_entry.status.leader": "Leader",
   "screen.riftcharms.dungeon_entry.status.ready": "Ready",
