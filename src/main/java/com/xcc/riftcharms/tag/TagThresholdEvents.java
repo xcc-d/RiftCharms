@@ -3,11 +3,13 @@ package com.xcc.riftcharms.tag;
 import com.xcc.riftcharms.RiftCharms;
 import com.xcc.riftcharms.data.RuleType;
 import net.minecraft.server.level.ServerPlayer;
+import net.minecraft.world.InteractionResult;
 import net.minecraft.world.entity.player.Player;
 import net.minecraft.world.item.ShieldItem;
 import net.minecraftforge.event.AddReloadListenerEvent;
 import net.minecraftforge.event.entity.living.LivingEntityUseItemEvent;
 import net.minecraftforge.event.entity.living.LivingHurtEvent;
+import net.minecraftforge.event.entity.player.PlayerInteractEvent;
 import net.minecraftforge.eventbus.api.SubscribeEvent;
 import net.minecraftforge.fml.common.Mod;
 
@@ -39,14 +41,26 @@ public final class TagThresholdEvents {
     }
 
     @SubscribeEvent
-    public static void onUseItem(LivingEntityUseItemEvent.Start event) {
-        if (!(event.getEntity() instanceof Player player) || !(event.getItem().getItem() instanceof ShieldItem)) {
+    public static void onRightClickItem(PlayerInteractEvent.RightClickItem event) {
+        Player player = event.getEntity();
+        if (!(event.getItemStack().getItem() instanceof ShieldItem)) {
             return;
         }
         boolean disabled = player instanceof ServerPlayer serverPlayer
                 ? ThresholdEffectManager.hasRule(serverPlayer, RuleType.DISABLE_SHIELD)
                 : TagRuleSync.isActiveOnClient(RuleType.DISABLE_SHIELD);
         if (disabled) {
+            event.setCanceled(true);
+            event.setCancellationResult(InteractionResult.FAIL);
+        }
+    }
+
+    /** 兜底：绕过右键事件直接开始使用盾牌时，服务端同样取消格挡。 */
+    @SubscribeEvent
+    public static void onUseItem(LivingEntityUseItemEvent.Start event) {
+        if (event.getEntity() instanceof ServerPlayer player
+                && event.getItem().getItem() instanceof ShieldItem
+                && ThresholdEffectManager.hasRule(player, RuleType.DISABLE_SHIELD)) {
             event.setCanceled(true);
         }
     }
